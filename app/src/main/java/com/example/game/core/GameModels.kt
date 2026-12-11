@@ -7,6 +7,16 @@ import com.example.game.data.PassiveData
 import com.example.game.data.PassiveId
 import com.example.game.data.WeaponData
 import com.example.game.data.WeaponId
+import com.example.game.dungeon.DungeonDifficulty
+import com.example.game.dungeon.DungeonProgressRecord
+import com.example.game.dungeon.RunRewardReport
+import com.example.game.economy.TransactionRecord
+import com.example.game.meta.AccountStatsManager
+import com.example.game.meta.EquipmentCatalog
+import com.example.game.meta.EquipmentInstance
+import com.example.game.meta.EquipmentSlot
+import com.example.game.meta.MaterialId
+import com.example.game.meta.MetaStatBonuses
 import kotlin.math.hypot
 
 data class Vec2(var x: Float = 0f, var y: Float = 0f) {
@@ -83,7 +93,12 @@ enum class GameScreen {
     MENU,
     PLAYING,
     GAME_OVER,
-    COLLECTION
+    COLLECTION,
+    DUNGEONS,
+    CHARACTER,
+    EQUIPMENT,
+    SHOP,
+    QUESTS
 }
 
 /**
@@ -201,7 +216,13 @@ data class HudSnapshot(
     val activeChestReward: ChestReward? = null,
     val activeEvolutionBanner: EvolutionBannerEvent? = null,
     val statsSummary: StatsSummaryUi = StatsSummaryUi(),
-    val isPaused: Boolean = false
+    val isPaused: Boolean = false,
+    val dungeonName: String = "Cổ Trấn Hoang Tàn",
+    val difficultyName: String = "Thường",
+    val stageNumber: Int = 1,
+    val stageLabel: String = "Giai đoạn 1: Khởi Đầu",
+    val bossCountdownSec: Float = 0f,
+    val runLinhThachEarned: Int = 0
 )
 
 data class MatchSummary(
@@ -214,7 +235,16 @@ data class MatchSummary(
     val strongestWeaponLabel: String,
     val strongestWeaponLevel: Int,
     val evolvedCount: Int,
-    val isNewRecord: Boolean
+    val isNewRecord: Boolean,
+    val runId: String = "",
+    val victory: Boolean = false,
+    val dungeonId: String = "dungeon_1",
+    val dungeonName: String = "Cổ Trấn Hoang Tàn",
+    val difficulty: DungeonDifficulty = DungeonDifficulty.NORMAL,
+    val elitesKilled: Int = 0,
+    val bossesDefeated: Int = 0,
+    val bonusLinhThachPickedUp: Int = 0,
+    val rewardReport: RunRewardReport? = null
 )
 
 data class SaveProfile(
@@ -227,8 +257,53 @@ data class SaveProfile(
     val highestWeaponLevel: Int = 1,
     val highestWeaponLabel: String = "Thanh Phong Kiếm Lv1",
     val soundEnabled: Boolean = true,
-    val unlockedAchievements: Set<String> = emptySet()
-)
+    val unlockedAchievements: Set<String> = emptySet(),
+    // --- Schema v3 Persistent Account & Meta Progression Data ---
+    val accountName: String = "Kiếm Tu Đệ Tử",
+    val accountLevel: Int = 1,
+    val accountExp: Int = 0,
+    val linhThach: Int = 150,
+    val tienNgoc: Int = 0,
+    val earnedTienNgocTotal: Int = 0,
+    val purchasedTienNgocTotal: Int = 0,
+    val bossesDefeatedTotal: Int = 0,
+    val selectedDungeonId: String = "dungeon_1",
+    val selectedDifficulty: DungeonDifficulty = DungeonDifficulty.NORMAL,
+    val materials: Map<MaterialId, Int> = mapOf(MaterialId.ENHANCE_STONE to 6),
+    val inventory: List<EquipmentInstance> = listOf(EquipmentCatalog.createStarterWeapon()),
+    val equippedWeaponUid: String? = "starter_wp_sword",
+    val equippedAccessories: Map<EquipmentSlot, String> = emptyMap(),
+    val dungeonRecords: Map<String, DungeonProgressRecord> = emptyMap(),
+    val claimedQuestIds: Set<String> = emptySet(),
+    val unlockedCosmetics: Set<String> = emptySet(),
+    val equippedCosmeticId: String? = null,
+    val transactionHistory: List<TransactionRecord> = emptyList(),
+    val claimedRunIds: Set<String> = emptySet()
+) {
+    fun resolveEquippedWeapon(): EquipmentInstance {
+        val byUid = equippedWeaponUid?.let { uid -> inventory.firstOrNull { it.uid == uid && it.slot == EquipmentSlot.WEAPON } }
+        return byUid
+            ?: inventory.firstOrNull { it.slot == EquipmentSlot.WEAPON }
+            ?: EquipmentCatalog.createStarterWeapon()
+    }
+
+    fun resolveEquippedAccessories(): Map<EquipmentSlot, EquipmentInstance> {
+        val map = linkedMapOf<EquipmentSlot, EquipmentInstance>()
+        for ((slot, uid) in equippedAccessories) {
+            if (!slot.isAccessory) continue
+            val item = inventory.firstOrNull { it.uid == uid && it.slot == slot }
+            if (item != null) map[slot] = item
+        }
+        return map
+    }
+
+    fun computeMetaBonuses(): MetaStatBonuses =
+        AccountStatsManager.computeMetaBonuses(
+            accountLevel = accountLevel,
+            equippedWeapon = resolveEquippedWeapon(),
+            equippedAccessories = resolveEquippedAccessories()
+        )
+}
 
 data class AchievementDef(
     val id: String,

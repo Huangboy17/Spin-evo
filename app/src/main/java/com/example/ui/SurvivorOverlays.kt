@@ -51,6 +51,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.game.assets.AssetLoader
+import com.example.game.assets.CachedAssetImage
 import com.example.game.core.ChestReward
 import com.example.game.core.EvolutionBannerEvent
 import com.example.game.core.HudSnapshot
@@ -137,6 +139,7 @@ fun LevelUpChoiceOverlay(
                         subtitle = "Hồi ngay 30% Sinh Lực tối đa",
                         accent = NeonLime,
                         badge = "HỒI PHỤC",
+                        assetKey = AssetLoader.KEY_POTION_HP,
                         tag = "upgrade_card_$index",
                         onClick = { onSelect(choice) }
                     )
@@ -145,6 +148,7 @@ fun LevelUpChoiceOverlay(
                         subtitle = "Nhận ngay +500 Điểm Công Đức",
                         accent = NeonGold,
                         badge = "+500 ĐIỂM",
+                        assetKey = AssetLoader.KEY_EXP_3,
                         tag = "upgrade_card_$index",
                         onClick = { onSelect(choice) }
                     )
@@ -186,24 +190,23 @@ private fun WeaponUpgradeCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Emblem box
+            // Weapon sprite icon (wp_[ten].png for Lv1-4, wp_[ten]_evo.png for Lv5 Cấp Thần)
             Box(
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(54.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(accent.copy(alpha = 0.20f))
-                    .border(1.5.dp, accent, RoundedCornerShape(12.dp)),
+                    .background(accent.copy(alpha = if (isGod) 0.28f else 0.16f))
+                    .border(if (isGod) 2.dp else 1.5.dp, accent, RoundedCornerShape(12.dp))
+                    .padding(4.dp),
                 contentAlignment = Alignment.Center
             ) {
-                if (isGod) {
-                    Icon(Icons.Rounded.Star, contentDescription = null, tint = NeonGold, modifier = Modifier.size(26.dp))
-                } else {
-                    Text(
-                        text = choice.weapon.shortCode,
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                        color = accent
-                    )
-                }
+                CachedAssetImage(
+                    assetKey = AssetLoader.weaponKey(choice.weapon.id, isGod),
+                    contentDescription = if (isGod) choice.weapon.evolvedName else choice.weapon.name,
+                    fallbackColor = accent,
+                    fallbackLabel = choice.weapon.shortCode,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
 
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -289,16 +292,19 @@ private fun PassiveUpgradeCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(accent.copy(alpha = 0.18f))
-                    .border(1.5.dp, accent, CircleShape),
+                    .size(54.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(accent.copy(alpha = 0.16f))
+                    .border(1.5.dp, accent, RoundedCornerShape(12.dp))
+                    .padding(3.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = choice.passive.shortCode,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                    color = accent
+                CachedAssetImage(
+                    assetKey = AssetLoader.passiveKey(choice.passive.id),
+                    contentDescription = choice.passive.name,
+                    fallbackColor = accent,
+                    fallbackLabel = choice.passive.shortCode,
+                    modifier = Modifier.fillMaxSize()
                 )
             }
 
@@ -376,6 +382,7 @@ private fun FallbackRewardCard(
     subtitle: String,
     accent: Color,
     badge: String,
+    assetKey: String,
     tag: String,
     onClick: () -> Unit
 ) {
@@ -396,15 +403,18 @@ private fun FallbackRewardCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(46.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
-                    .background(accent.copy(alpha = 0.2f)),
+                    .background(accent.copy(alpha = 0.2f))
+                    .padding(4.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = if (accent == NeonLime) Icons.Rounded.Favorite else Icons.Rounded.Bolt,
-                    contentDescription = null,
-                    tint = accent
+                CachedAssetImage(
+                    assetKey = assetKey,
+                    contentDescription = title,
+                    fallbackColor = accent,
+                    fallbackLabel = badge.take(3),
+                    modifier = Modifier.fillMaxSize()
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
@@ -479,20 +489,54 @@ fun ChestRewardOverlay(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(72.dp)
-                        .clip(CircleShape)
-                        .background(Brush.radialGradient(listOf(NeonGold.copy(alpha = 0.45f), Color.Transparent)))
-                        .border(2.dp, NeonGold, CircleShape),
-                    contentAlignment = Alignment.Center
+                // Opened Treasure Chest graphic (/assets/items/chest_open.png) + Reward Sprite
+                val rewardAssetKey = when (reward) {
+                    is ChestReward.GodTierEvolution -> AssetLoader.weaponKey(reward.weapon.id, evolved = true)
+                    is ChestReward.WeaponLevelUp -> AssetLoader.weaponKey(reward.weapon.id, evolved = reward.newLevel >= 5)
+                    is ChestReward.PassiveLevelUp -> AssetLoader.passiveKey(reward.passive.id)
+                    is ChestReward.BonusExp -> AssetLoader.KEY_EXP_3
+                    is ChestReward.BonusHeal -> AssetLoader.KEY_POTION_HP
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Icon(
-                        imageVector = if (isGod) Icons.Rounded.LocalFireDepartment else Icons.Rounded.AutoAwesome,
-                        contentDescription = null,
-                        tint = NeonGold,
-                        modifier = Modifier.size(38.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(84.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Brush.radialGradient(listOf(NeonGold.copy(alpha = 0.42f), Color.Transparent)))
+                            .border(1.5.dp, NeonGold.copy(alpha = 0.7f), RoundedCornerShape(18.dp))
+                            .padding(6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CachedAssetImage(
+                            assetKey = AssetLoader.KEY_CHEST_OPEN,
+                            contentDescription = "Rương mở",
+                            fallbackColor = NeonGold,
+                            fallbackLabel = "RƯƠNG",
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(72.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(accent.copy(alpha = 0.22f))
+                            .border(2.dp, accent, RoundedCornerShape(16.dp))
+                            .padding(6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CachedAssetImage(
+                            assetKey = rewardAssetKey,
+                            contentDescription = title,
+                            fallbackColor = accent,
+                            fallbackLabel = "★",
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
 
                 Text(
@@ -544,20 +588,30 @@ fun EvolutionCelebrationBanner(event: EvolutionBannerEvent) {
         color = Color(0xEE2B1212),
         border = BorderStroke(2.dp, Brush.horizontalGradient(listOf(NeonGold, NeonDangerRed, NeonGold)))
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text(
-                text = "★ TIẾN HÓA CẤP THẦN ★",
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                color = NeonGold
+            CachedAssetImage(
+                assetKey = AssetLoader.weaponKey(event.weapon.id, evolved = true),
+                contentDescription = event.weapon.evolvedName,
+                fallbackColor = NeonGold,
+                fallbackLabel = event.weapon.shortCode,
+                modifier = Modifier.size(40.dp)
             )
-            Text(
-                text = event.weapon.evolvedName.uppercase(),
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                color = Color.White
-            )
+            Column(horizontalAlignment = Alignment.Start) {
+                Text(
+                    text = "★ TIẾN HÓA CẤP THẦN ★",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                    color = NeonGold
+                )
+                Text(
+                    text = event.weapon.evolvedName.uppercase(),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                    color = Color.White
+                )
+            }
         }
     }
 }

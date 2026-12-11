@@ -61,6 +61,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.game.assets.AssetLoader
+import com.example.game.assets.CachedAssetImage
 import com.example.game.core.BossHudUi
 import com.example.game.core.GameConfig
 import com.example.game.core.HudSnapshot
@@ -218,13 +220,13 @@ fun GameArenaScreen(
                     ) {
                         PlayerHpHudBar(currentHp = hud.currentHp, maxHp = hud.maxHp)
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            HudStatChip(label = "ĐỢT ${hud.wave}", color = NeonGold)
+                            HudStatChip(label = "GĐ ${hud.stageNumber}/5", color = NeonGold)
                             HudStatChip(
-                                label = formatDurationMmSs(hud.survivalTimeSec),
-                                color = TextPrimary,
+                                label = if (hud.bossCountdownSec > 0f) "Boss ${formatDurationMmSs(hud.bossCountdownSec)}" else formatDurationMmSs(hud.survivalTimeSec),
+                                color = if (hud.bossCountdownSec in 0.1f..20f) NeonDangerRed else TextPrimary,
                                 tag = "hud_survival_timer"
                             )
                             HudStatChip(
@@ -232,6 +234,12 @@ fun GameArenaScreen(
                                 color = Color(0xFFFF6B6B),
                                 tag = "hud_kills_counter"
                             )
+                            if (hud.runLinhThachEarned > 0) {
+                                HudStatChip(
+                                    label = "💎 ${hud.runLinhThachEarned}",
+                                    color = NeonCyan
+                                )
+                            }
                         }
                     }
 
@@ -599,7 +607,7 @@ private fun WeaponHudSlotBox(slot: WeaponSlotUi?, modifier: Modifier = Modifier)
     }
     Box(
         modifier = modifier
-            .height(32.dp)
+            .height(38.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(
                 if (isGod) Color(0xFF351916)
@@ -607,25 +615,30 @@ private fun WeaponHudSlotBox(slot: WeaponSlotUi?, modifier: Modifier = Modifier)
                 else Color(0xFF100E12)
             )
             .border(if (isGod) 1.8.dp else 1.dp, borderCol, RoundedCornerShape(8.dp))
-            .padding(horizontal = 4.dp),
+            .padding(horizontal = 3.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center
     ) {
         if (slot != null) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            CachedAssetImage(
+                assetKey = AssetLoader.weaponKey(slot.id, isGod),
+                contentDescription = slot.name,
+                fallbackColor = if (isGod) NeonGold else slot.color,
+                fallbackLabel = slot.shortCode,
+                modifier = Modifier.size(30.dp)
+            )
+            Surface(
+                modifier = Modifier.align(Alignment.BottomEnd),
+                shape = RoundedCornerShape(4.dp),
+                color = if (isGod) NeonGold else Color(0xDE100E12)
             ) {
-                if (isGod) {
-                    Icon(Icons.Rounded.Star, contentDescription = null, tint = NeonGold, modifier = Modifier.size(11.dp))
-                }
                 Text(
-                    text = if (isGod) "${slot.shortCode}★" else "${slot.shortCode}.${slot.level}",
+                    text = if (isGod) "★5" else "${slot.level}",
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.sp,
+                        fontSize = 8.5.sp,
                         fontWeight = FontWeight.ExtraBold
                     ),
-                    color = if (isGod) NeonGold else slot.color,
-                    maxLines = 1
+                    color = if (isGod) Color(0xFF1A0F05) else Color.White,
+                    modifier = Modifier.padding(horizontal = 3.dp)
                 )
             }
         } else {
@@ -648,23 +661,36 @@ private fun PassiveHudSlotBox(slot: PassiveSlotUi?, modifier: Modifier = Modifie
     }
     Box(
         modifier = modifier
-            .height(26.dp)
+            .height(32.dp)
             .clip(RoundedCornerShape(7.dp))
             .background(
                 if (slot != null) slot.color.copy(alpha = 0.14f)
                 else Color(0xFF100E12)
             )
             .border(if (isMax) 1.5.dp else 1.dp, borderCol, RoundedCornerShape(7.dp))
-            .padding(horizontal = 4.dp),
+            .padding(horizontal = 2.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center
     ) {
         if (slot != null) {
-            Text(
-                text = "${slot.shortCode}.${slot.level}",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
-                color = if (isMax) NeonGold else slot.color,
-                maxLines = 1
+            CachedAssetImage(
+                assetKey = AssetLoader.passiveKey(slot.id),
+                contentDescription = slot.name,
+                fallbackColor = if (isMax) NeonGold else slot.color,
+                fallbackLabel = slot.shortCode,
+                modifier = Modifier.size(25.dp)
             )
+            Surface(
+                modifier = Modifier.align(Alignment.BottomEnd),
+                shape = RoundedCornerShape(4.dp),
+                color = if (isMax) NeonGold else Color(0xDE100E12)
+            ) {
+                Text(
+                    text = "${slot.level}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, fontWeight = FontWeight.ExtraBold),
+                    color = if (isMax) Color(0xFF1A0F05) else Color.White,
+                    modifier = Modifier.padding(horizontal = 3.dp)
+                )
+            }
         } else {
             Text(
                 text = "·",

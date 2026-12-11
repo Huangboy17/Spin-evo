@@ -55,6 +55,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.game.assets.AssetLoader
+import com.example.game.assets.CachedAssetImage
 import com.example.game.core.AchievementDef
 import com.example.game.core.CosmeticTier
 import com.example.game.core.GameConfig
@@ -179,14 +181,34 @@ private fun WeaponsCompendiumList() {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = weapon.name,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = weapon.primaryColor
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(weapon.primaryColor.copy(alpha = 0.14f))
+                                .border(1.2.dp, weapon.primaryColor, RoundedCornerShape(10.dp))
+                                .padding(4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CachedAssetImage(
+                                assetKey = AssetLoader.weaponKey(weapon.id, evolved = false),
+                                contentDescription = weapon.name,
+                                fallbackColor = weapon.primaryColor,
+                                fallbackLabel = weapon.shortCode,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = weapon.name,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = weapon.primaryColor
+                            )
+                            Text(weapon.mechanicTag, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                        }
                         Surface(
                             shape = RoundedCornerShape(6.dp),
                             color = weapon.primaryColor.copy(alpha = 0.16f)
@@ -200,33 +222,54 @@ private fun WeaponsCompendiumList() {
                         }
                     }
 
-                    Text(weapon.mechanicTag, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-
                     // God-Tier Evolution Recipe Box
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = Color(0xFF281615),
                         border = BorderStroke(1.dp, NeonGold.copy(alpha = 0.6f))
                     ) {
-                        Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Icon(Icons.Rounded.Star, contentDescription = null, tint = NeonGold, modifier = Modifier.size(14.dp))
-                                Text(
-                                    text = "CẤP THẦN LV.5: ${weapon.evolvedName}",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = NeonGold
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(NeonGold.copy(alpha = 0.18f))
+                                    .border(1.4.dp, NeonGold, RoundedCornerShape(10.dp))
+                                    .padding(4.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CachedAssetImage(
+                                    assetKey = AssetLoader.weaponKey(weapon.id, evolved = true),
+                                    contentDescription = weapon.evolvedName,
+                                    fallbackColor = NeonGold,
+                                    fallbackLabel = "${weapon.shortCode}★",
+                                    modifier = Modifier.fillMaxSize()
                                 )
                             }
-                            Text(
-                                text = "Công thức: ${weapon.name} Lv.4 + ${pairedPassive.name} Lv.1",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                color = NeonCyan
-                            )
-                            Text(
-                                text = weapon.evolvedMechanicDesc,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextPrimary
-                            )
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Icon(Icons.Rounded.Star, contentDescription = null, tint = NeonGold, modifier = Modifier.size(14.dp))
+                                    Text(
+                                        text = "CẤP THẦN LV.5: ${weapon.evolvedName}",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = NeonGold
+                                    )
+                                }
+                                Text(
+                                    text = "Công thức: ${weapon.name} Lv.4 + ${pairedPassive.name} Lv.1",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                    color = NeonCyan
+                                )
+                                Text(
+                                    text = weapon.evolvedMechanicDesc,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextPrimary
+                                )
+                            }
                         }
                     }
                 }
@@ -255,13 +298,20 @@ private fun PassivesCompendiumList() {
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(46.dp)
-                            .clip(CircleShape)
-                            .background(passive.accentColor.copy(alpha = 0.18f))
-                            .border(1.5.dp, passive.accentColor, CircleShape),
+                            .size(50.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(passive.accentColor.copy(alpha = 0.16f))
+                            .border(1.5.dp, passive.accentColor, RoundedCornerShape(12.dp))
+                            .padding(3.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(passive.shortCode, style = MaterialTheme.typography.labelLarge, color = passive.accentColor)
+                        CachedAssetImage(
+                            assetKey = AssetLoader.passiveKey(passive.id),
+                            contentDescription = passive.name,
+                            fallbackColor = passive.accentColor,
+                            fallbackLabel = passive.shortCode,
+                            modifier = Modifier.fillMaxSize()
+                        )
                     }
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(passive.name, style = MaterialTheme.typography.titleMedium, color = TextPrimary)

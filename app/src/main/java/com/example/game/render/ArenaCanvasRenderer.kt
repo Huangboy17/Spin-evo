@@ -15,6 +15,8 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import com.example.game.assets.AssetLoader
+import com.example.game.assets.AssetLoader.drawSpriteCentered
 import com.example.game.core.CosmeticTier
 import com.example.game.data.WeaponId
 import com.example.game.engine.GameEngine
@@ -32,6 +34,8 @@ import com.example.game.systems.HazardZoneEntity
 import com.example.game.systems.OrbitBladeSnapshot
 import com.example.game.systems.ProjectileEntity
 import com.example.game.systems.ProjectileKind
+import com.example.game.systems.SupportItemEntity
+import com.example.game.systems.SupportItemKind
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonDangerRed
 import com.example.ui.theme.NeonGold
@@ -44,9 +48,10 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * Top-Down 2.5D Modern Manhua Xianxia Arena Renderer for SPIN EVO Survivor.
- * Renders courtyard, all 10 weapons' projectiles/trails/hazards/God-Tier VFX,
- * Y-sorted enemies & hero, EXP spirit crystals, treasure chests, and bold black-outlined damage text.
+ * Top-Down 2.5D Sprite Arena Renderer for SPIN EVO Survivor.
+ * Renders seamless tiled floor, all 10 weapons' sprites/trails/hazards/Lv5 God-Tier VFX,
+ * Y-sorted enemies & hero, EXP spirit crystals, support pickups (potion/magnet),
+ * treasure chests, and crisp outlined damage numbers at locked 60 FPS.
  */
 object ArenaCanvasRenderer {
 
@@ -64,6 +69,9 @@ object ArenaCanvasRenderer {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
+
+    // Reusable Y-sort buffer to avoid per-frame ArrayList allocation
+    private val visibleEnemiesBuffer = ArrayList<EnemyEntity>(128)
 
     fun DrawScope.renderArena(engine: GameEngine, timeSec: Float) {
         val screenW = size.width
@@ -87,9 +95,26 @@ object ArenaCanvasRenderer {
             scale(scaleX = effectiveZoom, scaleY = effectiveZoom, pivot = Offset.Zero)
             translate(left = -camX, top = -camY)
         }) {
-            // 2. Muted warm gray-brown ancient stone courtyard
-            drawAncientStoneCourtyard(camX, camY, halfWorldW, halfWorldH)
+            // 2. Seamless infinite dungeon floor tiles (map_floor / floor_2..5) + subtle mood tint
+            drawAncientStoneCourtyard(camX, camY, halfWorldW, halfWorldH, engine.activeDungeon.floorAssetKey)
+            if (engine.activeDungeon.floorTintColor.alpha > 0.01f) {
+                drawRect(
+                    color = engine.activeDungeon.floorTintColor,
+                    topLeft = Offset(camX - halfWorldW, camY - halfWorldH),
+                    size = Size(halfWorldW * 2f, halfWorldH * 2f)
+                )
+            }
             drawArenaBoundary(timeSec)
+
+            // 2.5 Telegraphed Danger Zones (Boss AoE & Exploders — forces active dodging!)
+            for (dz in engine.pools.dangerZones) {
+                if (!dz.active) continue
+                val progress = (1f - dz.delay / dz.maxDelay).coerceIn(0f, 1f)
+                val c = Offset(dz.x, dz.y)
+                drawCircle(dz.color.copy(alpha = 0.14f + 0.18f * progress), radius = dz.radius, center = c)
+                drawCircle(dz.color.copy(alpha = 0.36f), radius = dz.radius * progress, center = c)
+                drawCircle(dz.color.copy(alpha = 0.90f), radius = dz.radius, center = c, style = Stroke(width = 3.2f))
+            }
 
             // 3. Ground Hazard Zones (Fire Lotus pools, Poison Domains, Sonic Rings)
             for (h in engine.pools.hazards) {
@@ -111,34 +136,41 @@ object ArenaCanvasRenderer {
                 drawOval(sw.color.copy(alpha = alpha * 0.92f), tl, sz, style = Stroke(width = sw.strokeWidth * alpha + 2f))
             }
 
-            // 5. EXP Spirit Crystals
+            // 5. EXP Spirit Crystals (exp_1, exp_2, exp_3)
             for (g in engine.pools.expGems) {
                 if (!g.active) continue
                 if (abs(g.x - camX) > halfWorldW || abs(g.y - camY) > halfWorldH) continue
-                drawSpiritGem(g.x, g.y, g.radius, g.color, g.pulsePhase)
+                drawSpiritGem(g.x, g.y, g.expValue, g.radius, g.color, g.pulsePhase)
             }
 
-            // 6. Golden Treasure Chests
+            // 5.5 Support Items (potion_hp & magnet)
+            for (si in engine.pools.supportItems) {
+                if (!si.active) continue
+                if (abs(si.x - camX) > halfWorldW || abs(si.y - camY) > halfWorldH) continue
+                drawSupportItem(si, timeSec)
+            }
+
+            // 6. Golden Treasure Chests (chest_closed.png)
             for (chest in engine.pools.chests) {
                 if (abs(chest.x - camX) > halfWorldW || abs(chest.y - camY) > halfWorldH) continue
                 drawTreasureChest(chest, timeSec)
             }
 
             // 7. Depth Y-sorted Enemies + Player
-            val visibleEnemies = ArrayList<EnemyEntity>(64)
+            visibleEnemiesBuffer.clear()
             for (e in engine.pools.enemies) {
                 if (!e.active) continue
-                if (abs(e.x - camX) > halfWorldW + 90f || abs(e.y - camY) > halfWorldH + 90f) continue
-                visibleEnemies.add(e)
+                if (abs(e.x - camX) > halfWorldW + 110f || abs(e.y - camY) > halfWorldH + 110f) continue
+                visibleEnemiesBuffer.add(e)
             }
-            visibleEnemies.sortBy { it.y }
+            visibleEnemiesBuffer.sortBy { it.y }
 
             var playerDrawn = false
             val playerY = engine.player.position.y
             val hpRatio = (engine.stats.currentHp / engine.stats.maxHp.coerceAtLeast(1f)).coerceIn(0f, 1f)
             val heroRealm = com.example.game.data.CultivationRealmRegistry.forLevel(engine.levelUpManager.level)
 
-            for (e in visibleEnemies) {
+            for (e in visibleEnemiesBuffer) {
                 if (!playerDrawn && engine.player.isAlive && e.y >= playerY) {
                     drawManhuaHero(
                         center = Offset(engine.player.position.x, engine.player.position.y),
@@ -152,7 +184,8 @@ object ArenaCanvasRenderer {
                         levelUpGlow = engine.player.levelUpGlowTimer,
                         hpRatio = hpRatio,
                         timeSec = timeSec,
-                        realm = heroRealm
+                        realm = heroRealm,
+                        isMoving = engine.player.isMoving
                     )
                     playerDrawn = true
                 }
@@ -171,11 +204,12 @@ object ArenaCanvasRenderer {
                     levelUpGlow = engine.player.levelUpGlowTimer,
                     hpRatio = hpRatio,
                     timeSec = timeSec,
-                    realm = heroRealm
+                    realm = heroRealm,
+                    isMoving = engine.player.isMoving
                 )
             }
 
-            // 8. Orbiting Bát Quái Luân / Lv5 Thái Cực Vô Cực Luân
+            // 8. Orbiting Bát Quái Luân / Lv5 Thái Cực Vô Cực Luân (wp_chakram / wp_chakram_evo)
             for (blade in engine.pools.activeOrbitBlades) {
                 drawBaguaOrbitBlade(blade)
             }
@@ -188,11 +222,21 @@ object ArenaCanvasRenderer {
                 }
             }
 
-            // 10. All Active Projectiles with Vibrant Sweeping Manhua Trails
+            // 10. All Active Projectiles with Real Weapon Sprites & Motion Trails
             for (p in engine.pools.projectiles) {
                 if (!p.active) continue
                 if (abs(p.x - camX) > halfWorldW + 120f || abs(p.y - camY) > halfWorldH + 120f) continue
                 drawProjectileWithTrail(p)
+            }
+
+            // 10.5 Enemy / Boss Projectiles
+            for (ep in engine.pools.enemyProjectiles) {
+                if (!ep.active) continue
+                if (abs(ep.x - camX) > halfWorldW + 60f || abs(ep.y - camY) > halfWorldH + 60f) continue
+                val ec = Offset(ep.x, ep.y)
+                drawCircle(InkBlack, radius = ep.radius + 2.5f, center = ec)
+                drawCircle(ep.color, radius = ep.radius, center = ec)
+                drawCircle(Color.White.copy(alpha = 0.85f), radius = ep.radius * 0.42f, center = ec)
             }
 
             // 11. Sharp Cel-Shaded Sparks
@@ -214,7 +258,7 @@ object ArenaCanvasRenderer {
                 }
             }
 
-            // 12. Crisp Bold Black-Outlined Damage Numbers (White normal / Gold-Red Crit)
+            // 12. Crisp Bold Black-Outlined Damage Numbers
             val nativeCanvas = drawContext.canvas.nativeCanvas
             for (ft in engine.pools.floatingTexts) {
                 if (!ft.active) continue
@@ -239,54 +283,86 @@ object ArenaCanvasRenderer {
         drawOffscreenPointers(engine, camX, camY, effectiveZoom, screenW, screenH)
     }
 
-    private fun DrawScope.drawSpiritGem(x: Float, y: Float, radius: Float, color: Color, phase: Float) {
+    private fun DrawScope.drawSpiritGem(
+        x: Float,
+        y: Float,
+        expValue: Int,
+        radius: Float,
+        color: Color,
+        phase: Float
+    ) {
         val bob = sin(phase) * 2.5f
-        val r = radius * 1.15f
         val cy = y + bob
-        drawOval(DropShadowColor, Offset(x - r * 0.8f, y + r * 0.65f), Size(r * 1.6f, r * 0.6f))
-        val crystal = Path().apply {
-            moveTo(x, cy - r * 1.18f)
-            lineTo(x + r * 0.86f, cy)
-            lineTo(x, cy + r * 1.05f)
-            lineTo(x - r * 0.86f, cy)
-            close()
+        val spriteSize = when {
+            expValue >= 60 -> 34f
+            expValue >= 22 -> 28f
+            else -> 22f
         }
-        drawPath(crystal, color = color)
-        drawPath(crystal, color = InkBlack, style = Stroke(width = 2.4f, join = StrokeJoin.Round))
-        drawCircle(Color.White.copy(alpha = 0.85f), radius = r * 0.25f, center = Offset(x - r * 0.18f, cy - r * 0.30f))
+        drawOval(
+            color = DropShadowColor,
+            topLeft = Offset(x - spriteSize * 0.34f, y + spriteSize * 0.28f),
+            size = Size(spriteSize * 0.68f, spriteSize * 0.24f)
+        )
+        drawSpriteCentered(
+            key = AssetLoader.expGemKey(expValue),
+            center = Offset(x, cy),
+            widthPx = spriteSize,
+            heightPx = spriteSize,
+            fallbackColor = color,
+            fallbackCircle = true
+        )
+    }
+
+    private fun DrawScope.drawSupportItem(item: SupportItemEntity, timeSec: Float) {
+        val bob = sin(item.bobPhase) * 4f
+        val cx = item.x
+        val cy = item.y + bob
+        val pulse = 0.72f + 0.28f * sin(timeSec * 6.5f)
+        val (key, glowCol) = when (item.kind) {
+            SupportItemKind.POTION_HP -> AssetLoader.KEY_POTION_HP to Color(0xFFFF4D6D)
+            SupportItemKind.MAGNET -> AssetLoader.KEY_MAGNET to NeonCyan
+            SupportItemKind.LINH_THACH_DROP -> AssetLoader.KEY_CURRENCY_LINH_THACH to Color(0xFF38BDF8)
+        }
+
+        drawCircle(
+            color = glowCol.copy(alpha = 0.24f * pulse),
+            radius = 28f,
+            center = Offset(cx, cy)
+        )
+        drawOval(
+            color = DropShadowColor,
+            topLeft = Offset(cx - 18f, item.y + 15f),
+            size = Size(36f, 12f)
+        )
+        drawSpriteCentered(
+            key = key,
+            center = Offset(cx, cy),
+            widthPx = 44f,
+            heightPx = 44f,
+            fallbackColor = glowCol,
+            fallbackCircle = true
+        )
     }
 
     private fun DrawScope.drawBaguaOrbitBlade(blade: OrbitBladeSnapshot) {
         val c = Offset(blade.x, blade.y)
-        val r = blade.radius
-        // Outer glow
-        drawCircle(blade.color.copy(alpha = 0.26f), radius = r * 1.38f, center = c)
-        rotate(degrees = blade.spinDeg, pivot = c) {
-            // Octagonal Bagua Chakram
-            val oct = Path()
-            for (i in 0 until 8) {
-                val a = (i * PI / 4.0).toFloat()
-                val rad = if (i % 2 == 0) r * 1.08f else r * 0.84f
-                val px = c.x + cos(a) * rad
-                val py = c.y + sin(a) * rad
-                if (i == 0) oct.moveTo(px, py) else oct.lineTo(px, py)
-            }
-            oct.close()
-            drawPath(oct, color = blade.color)
-            drawPath(oct, color = InkBlack, style = Stroke(width = 3.2f, join = StrokeJoin.Round))
+        val spriteSize = if (blade.evolved) blade.radius * 2.65f else blade.radius * 2.25f
 
-            // Yin-Yang core (especially vivid at Lv5 Thái Cực Vô Cực Luân!)
-            drawCircle(if (blade.evolved) Color(0xFF14161F) else Color(0xFF1E293B), radius = r * 0.48f, center = c)
-            drawArc(
-                color = if (blade.evolved) Color.White else blade.color.copy(alpha = 0.7f),
-                startAngle = 0f,
-                sweepAngle = 180f,
-                useCenter = true,
-                topLeft = Offset(c.x - r * 0.48f, c.y - r * 0.48f),
-                size = Size(r * 0.96f, r * 0.96f)
-            )
-            drawCircle(InkBlack, radius = r * 0.48f, center = c, style = Stroke(width = 2.4f))
-        }
+        // Subtle aura glow (stronger on Lv5 God-Tier)
+        drawCircle(
+            color = blade.color.copy(alpha = if (blade.evolved) 0.34f else 0.20f),
+            radius = spriteSize * 0.56f,
+            center = c
+        )
+        drawSpriteCentered(
+            key = AssetLoader.weaponKey(WeaponId.BAT_QUAI_LUAN, blade.evolved),
+            center = c,
+            widthPx = spriteSize,
+            heightPx = spriteSize,
+            rotationDeg = blade.spinDeg,
+            fallbackColor = blade.color,
+            fallbackCircle = true
+        )
     }
 
     private fun DrawScope.drawHazardZone(h: HazardZoneEntity, timeSec: Float) {
@@ -311,7 +387,6 @@ object ArenaCanvasRenderer {
                     size = Size(r * 2f, r * 1.44f),
                     style = Stroke(width = if (h.evolved) 4.5f else 2.8f)
                 )
-                // Blooming Lotus Petals at Lv5 Phần Thiên Hỏa Liên
                 val petals = if (h.evolved) 8 else 4
                 for (i in 0 until petals) {
                     val a = timeSec * 1.8f + i * (2f * PI.toFloat() / petals)
@@ -351,6 +426,18 @@ object ArenaCanvasRenderer {
                 drawOval(InkBlack.copy(alpha = alpha * 0.8f), tl, sz, style = Stroke(width = if (h.evolved) 11f else 7f))
                 drawOval(h.color.copy(alpha = alpha * 0.95f), tl, sz, style = Stroke(width = if (h.evolved) 6.5f else 4f))
                 drawOval(Color.White.copy(alpha = alpha * 0.75f), tl, sz, style = Stroke(width = 2f))
+                // Thất Huyền Cầm resonance emblem at pulse origin
+                if (alpha > 0.35f) {
+                    val guqinSize = if (h.evolved) 68f else 50f
+                    drawSpriteCentered(
+                        key = AssetLoader.weaponKey(WeaponId.THAT_HUYEN_CAM, h.evolved),
+                        center = Offset(c.x, c.y - 24f),
+                        widthPx = guqinSize,
+                        heightPx = guqinSize,
+                        alpha = alpha * 0.85f,
+                        fallbackColor = h.color
+                    )
+                }
             }
 
             HazardKind.CLEAVE_ARC -> {
@@ -362,10 +449,25 @@ object ArenaCanvasRenderer {
                 drawArc(InkBlack.copy(alpha = alpha * 0.88f), startDeg, sweep, false, tl, sz, style = Stroke(width = if (h.evolved) 32f else 22f, cap = StrokeCap.Round))
                 drawArc(h.color.copy(alpha = alpha * 0.95f), startDeg, sweep, false, tl, sz, style = Stroke(width = if (h.evolved) 22f else 15f, cap = StrokeCap.Round))
                 drawArc(Color.White.copy(alpha = alpha * 0.9f), startDeg, sweep, false, tl, sz, style = Stroke(width = if (h.evolved) 8f else 5f, cap = StrokeCap.Round))
+
+                // Swinging Huyền Thiết Đao / Bá Vương Trảm blade sprite riding the slash wave
+                val progress = 1f - alpha
+                val bladeAngleRad = h.angleRad + ((progress - 0.5f) * (if (h.evolved) 2f * PI.toFloat() else 2.1f))
+                val bx = c.x + cos(bladeAngleRad) * (r * 0.72f)
+                val by = c.y + sin(bladeAngleRad) * (r * 0.72f)
+                val bladeSize = if (h.evolved) 96f else 72f
+                drawSpriteCentered(
+                    key = AssetLoader.weaponKey(WeaponId.HUYEN_THIET_DAO, h.evolved),
+                    center = Offset(bx, by),
+                    widthPx = bladeSize,
+                    heightPx = bladeSize,
+                    rotationDeg = (bladeAngleRad * 180f / PI.toFloat()) + 90f,
+                    alpha = alpha.coerceIn(0.25f, 1f),
+                    fallbackColor = h.color
+                )
             }
 
             HazardKind.LIGHTNING_STRIKE -> {
-                // Jagged bolt descending from the sky onto (h.x, h.y)
                 val topY = h.y - 420f
                 val bolt = Path().apply {
                     moveTo(h.x - 16f, topY)
@@ -378,6 +480,17 @@ object ArenaCanvasRenderer {
                 drawPath(bolt, InkBlack.copy(alpha = alpha * 0.9f), style = Stroke(width = mainW + 6f, cap = StrokeCap.Round, join = StrokeJoin.Round))
                 drawPath(bolt, h.color.copy(alpha = alpha), style = Stroke(width = mainW, cap = StrokeCap.Round, join = StrokeJoin.Round))
                 drawPath(bolt, Color.White.copy(alpha = alpha), style = Stroke(width = mainW * 0.42f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+
+                // Ngũ Lôi Chú / Cửu Thiên Thần Lôi sprite at strike impact
+                val thunderSize = if (h.evolved) 88f else 62f
+                drawSpriteCentered(
+                    key = AssetLoader.weaponKey(WeaponId.NGU_LOI_CHU, h.evolved),
+                    center = Offset(h.x, h.y - 16f),
+                    widthPx = thunderSize,
+                    heightPx = thunderSize,
+                    alpha = alpha,
+                    fallbackColor = h.color
+                )
 
                 // Lv5 Chain Lightning arc to secondary enemy
                 if (h.hasChainArc) {
@@ -397,113 +510,119 @@ object ArenaCanvasRenderer {
     }
 
     private fun DrawScope.drawProjectileWithTrail(p: ProjectileEntity) {
-        // Sweeping Manhua tapered ink + glow motion trail
-        if (p.trail.size >= 2) {
-            val pts = p.trail.toList()
-            for (i in 1 until pts.size) {
-                val frac = i.toFloat() / pts.size
-                val a = Offset(pts[i - 1].x, pts[i - 1].y)
-                val b = Offset(pts[i].x, pts[i].y)
-                val w = (p.radius * 0.95f * frac).coerceAtLeast(3f)
-                drawLine(InkBlack.copy(alpha = frac * 0.55f), a, b, strokeWidth = w + 3.5f, cap = StrokeCap.Round)
-                drawLine(p.color.copy(alpha = frac * 0.85f), a, b, strokeWidth = w, cap = StrokeCap.Round)
+        // Sweeping motion trail (enhanced brightness & width on Lv5 God-Tier Evolution!)
+        val trailSize = p.trail.size
+        if (trailSize >= 2) {
+            val trailBoost = if (p.evolved) 1.45f else 1.0f
+            var prev = p.trail.first()
+            var idx = 0
+            for (pt in p.trail) {
+                if (idx > 0) {
+                    val frac = idx.toFloat() / trailSize
+                    val a = Offset(prev.x, prev.y)
+                    val b = Offset(pt.x, pt.y)
+                    val w = (p.radius * 0.85f * frac * trailBoost).coerceAtLeast(3f)
+                    drawLine(InkBlack.copy(alpha = frac * 0.50f), a, b, strokeWidth = w + 3.2f, cap = StrokeCap.Round)
+                    drawLine(p.color.copy(alpha = frac * (if (p.evolved) 0.95f else 0.78f)), a, b, strokeWidth = w, cap = StrokeCap.Round)
+                }
+                prev = pt
+                idx++
             }
         }
 
         val c = Offset(p.x, p.y)
-        val deg = p.angleRad * 180f / PI.toFloat()
+        val travelDeg = atan2(p.vy, p.vx) * 180f / PI.toFloat()
+        val evoScale = if (p.evolved) 1.35f else 1.0f
+
+        // Subtle Lv5 God-Tier halo behind evolved projectiles
+        if (p.evolved) {
+            drawCircle(
+                color = p.color.copy(alpha = 0.28f),
+                radius = p.radius * 1.45f,
+                center = c
+            )
+        }
 
         when (p.kind) {
+            // wp_sword & wp_needle point straight UP -> rotate by atan2(vy, vx) + PI/2
             ProjectileKind.FLYING_SWORD -> {
-                rotate(degrees = deg, pivot = c) {
-                    val len = if (p.evolved) 36f else 26f
-                    val blade = Path().apply {
-                        moveTo(c.x + len, c.y)
-                        lineTo(c.x - len * 0.45f, c.y - 7.5f)
-                        lineTo(c.x - len * 0.75f, c.y)
-                        lineTo(c.x - len * 0.45f, c.y + 7.5f)
-                        close()
-                    }
-                    drawPath(blade, color = p.color)
-                    drawPath(blade, color = InkBlack, style = Stroke(width = 3f, join = StrokeJoin.Round))
-                    drawLine(Color.White, Offset(c.x - len * 0.35f, c.y), Offset(c.x + len * 0.7f, c.y), strokeWidth = 2.4f)
-                }
-            }
-
-            ProjectileKind.FIRE_TALISMAN -> {
-                rotate(degrees = p.spinAngleDeg, pivot = c) {
-                    drawCircle(p.color.copy(alpha = 0.35f), radius = 22f, center = c)
-                    drawRect(Color(0xFFFFD43B), Offset(c.x - 9f, c.y - 14f), Size(18f, 28f))
-                    drawRect(Color(0xFFFF2442), Offset(c.x - 4f, c.y - 9f), Size(8f, 18f))
-                    drawRect(InkBlack, Offset(c.x - 9f, c.y - 14f), Size(18f, 28f), style = Stroke(width = 3f))
-                }
+                val sz = (56f * evoScale)
+                drawSpriteCentered(
+                    key = AssetLoader.weaponKey(WeaponId.THANH_PHONG_KIEM, p.evolved),
+                    center = c,
+                    widthPx = sz,
+                    heightPx = sz,
+                    rotationDeg = travelDeg + 90f,
+                    fallbackColor = p.color,
+                    fallbackCircle = false
+                )
             }
 
             ProjectileKind.FROST_NEEDLE, ProjectileKind.ICE_SHARD -> {
-                rotate(degrees = deg, pivot = c) {
-                    val len = if (p.kind == ProjectileKind.ICE_SHARD) 15f else 24f
-                    val needle = Path().apply {
-                        moveTo(c.x + len, c.y)
-                        lineTo(c.x - len * 0.3f, c.y - 5.5f)
-                        lineTo(c.x - len, c.y)
-                        lineTo(c.x - len * 0.3f, c.y + 5.5f)
-                        close()
-                    }
-                    drawPath(needle, color = p.color)
-                    drawPath(needle, color = InkBlack, style = Stroke(width = 2.6f, join = StrokeJoin.Round))
-                }
+                val baseSz = if (p.kind == ProjectileKind.ICE_SHARD) 34f else 50f
+                val sz = baseSz * evoScale
+                drawSpriteCentered(
+                    key = AssetLoader.weaponKey(WeaponId.BANG_PHACH_CHAM, p.evolved),
+                    center = c,
+                    widthPx = sz,
+                    heightPx = sz,
+                    rotationDeg = travelDeg + 90f,
+                    fallbackColor = p.color,
+                    fallbackCircle = false
+                )
             }
 
+            // wp_shuriken & wp_axe spin continuously around sprite center
             ProjectileKind.PEACOCK_FEATHER -> {
-                rotate(degrees = deg, pivot = c) {
-                    val feather = Path().apply {
-                        moveTo(c.x + 22f, c.y)
-                        lineTo(c.x + 4f, c.y - 8f)
-                        lineTo(c.x - 18f, c.y)
-                        lineTo(c.x + 4f, c.y + 8f)
-                        close()
-                    }
-                    drawPath(feather, color = p.color)
-                    drawPath(feather, color = InkBlack, style = Stroke(width = 2.6f, join = StrokeJoin.Round))
-                    drawCircle(Color(0xFF00F0FF), radius = 3.6f, center = Offset(c.x + 6f, c.y))
-                }
-            }
-
-            ProjectileKind.POISON_GOURD -> {
-                rotate(degrees = p.spinAngleDeg, pivot = c) {
-                    drawCircle(p.color, radius = 11f, center = Offset(c.x, c.y + 4f))
-                    drawCircle(p.color, radius = 7.5f, center = Offset(c.x, c.y - 6f))
-                    drawCircle(InkBlack, radius = 11f, center = Offset(c.x, c.y + 4f), style = Stroke(width = 2.8f))
-                    drawCircle(InkBlack, radius = 7.5f, center = Offset(c.x, c.y - 6f), style = Stroke(width = 2.8f))
-                }
+                val sz = 44f * evoScale
+                drawSpriteCentered(
+                    key = AssetLoader.weaponKey(WeaponId.KHONG_TUOC_LINH, p.evolved),
+                    center = c,
+                    widthPx = sz,
+                    heightPx = sz,
+                    rotationDeg = p.spinAngleDeg * 1.6f,
+                    fallbackColor = p.color,
+                    fallbackCircle = true
+                )
             }
 
             ProjectileKind.BOOMERANG_AXE -> {
-                val r = p.radius.coerceIn(22f, 54f)
-                rotate(degrees = p.spinAngleDeg, pivot = c) {
-                    drawLine(Color(0xFF8B5A2B), Offset(c.x - r * 0.7f, c.y), Offset(c.x + r * 0.7f, c.y), strokeWidth = 6f, cap = StrokeCap.Round)
-                    val axeHead = Path().apply {
-                        moveTo(c.x + r * 0.1f, c.y - r * 0.78f)
-                        lineTo(c.x + r * 0.82f, c.y - r * 0.35f)
-                        lineTo(c.x + r * 0.82f, c.y + r * 0.35f)
-                        lineTo(c.x + r * 0.1f, c.y + r * 0.78f)
-                        lineTo(c.x + r * 0.32f, c.y)
-                        close()
-                    }
-                    drawPath(axeHead, color = p.color)
-                    drawPath(axeHead, color = InkBlack, style = Stroke(width = 3.2f, join = StrokeJoin.Round))
-                    if (p.evolved) {
-                        val backBlade = Path().apply {
-                            moveTo(c.x - r * 0.1f, c.y - r * 0.72f)
-                            lineTo(c.x - r * 0.78f, c.y - r * 0.30f)
-                            lineTo(c.x - r * 0.78f, c.y + r * 0.30f)
-                            lineTo(c.x - r * 0.1f, c.y + r * 0.72f)
-                            close()
-                        }
-                        drawPath(backBlade, color = Color(0xFFFFF3B0))
-                        drawPath(backBlade, color = InkBlack, style = Stroke(width = 3.2f, join = StrokeJoin.Round))
-                    }
-                }
+                val sz = (p.radius.coerceIn(26f, 54f) * 2.1f) * (if (p.evolved) 1.22f else 1.0f)
+                drawSpriteCentered(
+                    key = AssetLoader.weaponKey(WeaponId.THIEN_CANG_PHU, p.evolved),
+                    center = c,
+                    widthPx = sz,
+                    heightPx = sz,
+                    rotationDeg = p.spinAngleDeg,
+                    fallbackColor = p.color,
+                    fallbackCircle = true
+                )
+            }
+
+            ProjectileKind.FIRE_TALISMAN -> {
+                val sz = 48f * evoScale
+                drawSpriteCentered(
+                    key = AssetLoader.weaponKey(WeaponId.LIET_HOA_PHU, p.evolved),
+                    center = c,
+                    widthPx = sz,
+                    heightPx = sz,
+                    rotationDeg = p.spinAngleDeg,
+                    fallbackColor = p.color,
+                    fallbackCircle = false
+                )
+            }
+
+            ProjectileKind.POISON_GOURD -> {
+                val sz = 46f * evoScale
+                drawSpriteCentered(
+                    key = AssetLoader.weaponKey(WeaponId.VAN_DOC_HO_LO, p.evolved),
+                    center = c,
+                    widthPx = sz,
+                    heightPx = sz,
+                    rotationDeg = p.spinAngleDeg,
+                    fallbackColor = p.color,
+                    fallbackCircle = true
+                )
             }
         }
     }
@@ -549,7 +668,7 @@ object ArenaCanvasRenderer {
     }
 
     /**
-     * Reusable Manhua weapon emblem for MainMenu live preview and Collection cards.
+     * Reusable weapon sprite renderer for MainMenu preview & Collection cards.
      */
     fun DrawScope.drawWeaponEmblem(
         weaponId: WeaponId,
@@ -560,38 +679,14 @@ object ArenaCanvasRenderer {
     ) {
         val data = com.example.game.data.WeaponRegistry.get(weaponId)
         val col = if (evolved) data.evolvedColor else data.primaryColor
-        val r = sizePx * 0.45f
-        rotate(degrees = angleDeg, pivot = center) {
-            when (weaponId) {
-                WeaponId.THANH_PHONG_KIEM -> {
-                    val path = Path().apply {
-                        moveTo(center.x + r, center.y)
-                        lineTo(center.x - r * 0.4f, center.y - r * 0.34f)
-                        lineTo(center.x - r * 0.85f, center.y)
-                        lineTo(center.x - r * 0.4f, center.y + r * 0.34f)
-                        close()
-                    }
-                    drawPath(path, col)
-                    drawPath(path, InkBlack, style = Stroke(width = 3f, join = StrokeJoin.Round))
-                }
-                WeaponId.BAT_QUAI_LUAN -> {
-                    drawCircle(col, radius = r * 0.88f, center = center)
-                    drawCircle(InkBlack, radius = r * 0.88f, center = center, style = Stroke(width = 3f))
-                    drawCircle(Color(0xFF161822), radius = r * 0.42f, center = center)
-                }
-                else -> {
-                    val diamond = Path().apply {
-                        moveTo(center.x, center.y - r)
-                        lineTo(center.x + r * 0.78f, center.y)
-                        lineTo(center.x, center.y + r)
-                        lineTo(center.x - r * 0.78f, center.y)
-                        close()
-                    }
-                    drawPath(diamond, col)
-                    drawPath(diamond, InkBlack, style = Stroke(width = 3f, join = StrokeJoin.Round))
-                    drawCircle(Color.White.copy(alpha = 0.8f), radius = r * 0.25f, center = center)
-                }
-            }
-        }
+        drawSpriteCentered(
+            key = AssetLoader.weaponKey(weaponId, evolved),
+            center = center,
+            widthPx = sizePx,
+            heightPx = sizePx,
+            rotationDeg = angleDeg,
+            fallbackColor = col,
+            fallbackCircle = true
+        )
     }
 }

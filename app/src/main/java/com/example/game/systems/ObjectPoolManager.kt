@@ -5,6 +5,8 @@ import com.example.game.core.GameConfig
 import com.example.game.core.PlayerExpression
 import com.example.game.core.Vec2
 import com.example.game.data.WeaponId
+import com.example.game.dungeon.BossSkillType
+import com.example.game.dungeon.EnemyRoleSkill
 
 enum class EnemyTier {
     NORMAL,
@@ -53,7 +55,8 @@ class EnemyEntity(val poolId: Int) {
     var instanceId: Int = 0
     var tier: EnemyTier = EnemyTier.NORMAL
     var archetype: EnemyArchetype = EnemyArchetype.YEU_MA
-    var name: String = "Yêu Ma"
+    var spriteKey: String = "enemy_1"
+    var name: String = "Sơn Tặc"
     var x: Float = 0f
     var y: Float = 0f
     var vx: Float = 0f
@@ -82,6 +85,12 @@ class EnemyEntity(val poolId: Int) {
     var vulnTimer: Float = 0f // Amplified damage from Phượng Cầu Hoàng
     var baguaHitCooldown: Float = 0f // Prevents instant per-frame multi-hits from orbit blades
     var bossActionTimer: Float = 0f
+    var roleSkill: EnemyRoleSkill = EnemyRoleSkill.NONE
+    var skillCooldown: Float = 2.8f
+    var shieldTimer: Float = 0f
+    var hasteBuffTimer: Float = 0f
+    var bossSkillType: BossSkillType? = null
+    var bossPhase: Int = 1
 
     fun reset(
         newInstanceId: Int,
@@ -94,12 +103,16 @@ class EnemyEntity(val poolId: Int) {
         maxHp: Float,
         damage: Float,
         speed: Float,
-        expValue: Int
+        expValue: Int,
+        spriteKey: String = "enemy_1",
+        roleSkill: EnemyRoleSkill = EnemyRoleSkill.NONE,
+        bossSkillType: BossSkillType? = null
     ) {
         this.active = true
         this.instanceId = newInstanceId
         this.tier = tier
         this.archetype = archetype
+        this.spriteKey = spriteKey
         this.name = name
         this.x = x
         this.y = y
@@ -127,6 +140,12 @@ class EnemyEntity(val poolId: Int) {
         this.vulnTimer = 0f
         this.baguaHitCooldown = 0f
         this.bossActionTimer = 3.2f
+        this.roleSkill = roleSkill
+        this.skillCooldown = 2.4f + (newInstanceId % 5) * 0.35f
+        this.shieldTimer = 0f
+        this.hasteBuffTimer = 0f
+        this.bossSkillType = bossSkillType
+        this.bossPhase = 1
     }
 }
 
@@ -314,6 +333,74 @@ class ChestEntity(
     var active: Boolean = true
 )
 
+enum class SupportItemKind {
+    POTION_HP,
+    MAGNET,
+    LINH_THACH_DROP
+}
+
+class EnemyProjectileEntity {
+    var active: Boolean = false
+    var x: Float = 0f
+    var y: Float = 0f
+    var vx: Float = 0f
+    var vy: Float = 0f
+    var radius: Float = 9f
+    var damage: Float = 10f
+    var life: Float = 2.4f
+    var color: Color = Color(0xFFFF3855)
+
+    fun reset(x: Float, y: Float, vx: Float, vy: Float, radius: Float, damage: Float, color: Color, life: Float = 2.4f) {
+        this.active = true
+        this.x = x
+        this.y = y
+        this.vx = vx
+        this.vy = vy
+        this.radius = radius
+        this.damage = damage
+        this.color = color
+        this.life = life
+    }
+}
+
+class DangerZoneEntity {
+    var active: Boolean = false
+    var x: Float = 0f
+    var y: Float = 0f
+    var radius: Float = 84f
+    var delay: Float = 1.1f
+    var maxDelay: Float = 1.1f
+    var damage: Float = 18f
+    var color: Color = Color(0xFFFF3855)
+
+    fun reset(x: Float, y: Float, radius: Float, delay: Float, damage: Float, color: Color) {
+        this.active = true
+        this.x = x
+        this.y = y
+        this.radius = radius
+        this.delay = delay
+        this.maxDelay = delay.coerceAtLeast(0.1f)
+        this.damage = damage
+        this.color = color
+    }
+}
+
+class SupportItemEntity {
+    var active: Boolean = false
+    var kind: SupportItemKind = SupportItemKind.POTION_HP
+    var x: Float = 0f
+    var y: Float = 0f
+    var bobPhase: Float = 0f
+
+    fun reset(x: Float, y: Float, kind: SupportItemKind) {
+        this.active = true
+        this.kind = kind
+        this.x = x
+        this.y = y
+        this.bobPhase = (x + y) * 0.04f
+    }
+}
+
 class Particle {
     var x: Float = 0f
     var y: Float = 0f
@@ -371,6 +458,9 @@ class ObjectPoolManager {
     val particles = Array(GameConfig.POOL_PARTICLES) { Particle() }
     val shockwaves = Array(GameConfig.POOL_SHOCKWAVES) { ShockwaveRing() }
     val floatingTexts = Array(GameConfig.POOL_FLOATING_TEXTS) { FloatingText() }
+    val supportItems = Array(24) { SupportItemEntity() }
+    val enemyProjectiles = Array(64) { EnemyProjectileEntity() }
+    val dangerZones = Array(20) { DangerZoneEntity() }
     val chests = mutableListOf<ChestEntity>()
     val activeOrbitBlades = mutableListOf<OrbitBladeSnapshot>()
 
@@ -379,6 +469,8 @@ class ObjectPoolManager {
     private var particleCursor = 0
     private var shockwaveCursor = 0
     private var floatingTextCursor = 0
+    private var enemyProjCursor = 0
+    private var dangerZoneCursor = 0
 
     fun clearAll() {
         for (e in enemies) e.active = false
@@ -388,10 +480,38 @@ class ObjectPoolManager {
         for (pt in particles) pt.active = false
         for (sw in shockwaves) sw.active = false
         for (ft in floatingTexts) ft.active = false
+        for (si in supportItems) si.active = false
+        for (ep in enemyProjectiles) ep.active = false
+        for (dz in dangerZones) dz.active = false
         chests.clear()
         activeOrbitBlades.clear()
         nextEnemyInstanceId = 1
         nextChestId = 1
+    }
+
+    fun spawnEnemyProjectile(x: Float, y: Float, vx: Float, vy: Float, radius: Float, damage: Float, color: Color, life: Float = 2.4f) {
+        val ep = enemyProjectiles[enemyProjCursor]
+        enemyProjCursor = (enemyProjCursor + 1) % enemyProjectiles.size
+        ep.reset(x, y, vx, vy, radius, damage, color, life)
+    }
+
+    fun spawnDangerZone(x: Float, y: Float, radius: Float, delay: Float, damage: Float, color: Color) {
+        val dz = dangerZones[dangerZoneCursor]
+        dangerZoneCursor = (dangerZoneCursor + 1) % dangerZones.size
+        dz.reset(x, y, radius, delay, damage, color)
+    }
+
+    fun spawnSupportItem(x: Float, y: Float, kind: SupportItemKind) {
+        for (si in supportItems) {
+            if (!si.active) {
+                si.reset(
+                    x = x.coerceIn(GameConfig.ARENA_PADDING + 40f, GameConfig.ARENA_WIDTH - GameConfig.ARENA_PADDING - 40f),
+                    y = y.coerceIn(GameConfig.ARENA_PADDING + 40f, GameConfig.ARENA_HEIGHT - GameConfig.ARENA_PADDING - 40f),
+                    kind = kind
+                )
+                return
+            }
+        }
     }
 
     fun acquireEnemy(): Pair<EnemyEntity, Int>? {

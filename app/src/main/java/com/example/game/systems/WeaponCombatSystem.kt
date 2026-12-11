@@ -6,6 +6,7 @@ import com.example.game.core.SoundPlayer
 import com.example.game.core.Vec2
 import com.example.game.data.WeaponId
 import com.example.game.data.WeaponRegistry
+import com.example.game.meta.EquipmentSpecialEffect
 import com.example.game.stats.CharacterStats
 import kotlin.math.PI
 import kotlin.math.atan2
@@ -21,6 +22,9 @@ import kotlin.random.Random
  */
 class WeaponCombatSystem(private val rng: Random = Random.Default) {
 
+    // Bounded cooldown for Equipment quality Sword-Qi burst (prevents infinite recursion loops!)
+    private var swordQiBurstCooldown: Float = 0f
+
     fun update(
         dt: Float,
         player: PlayerState,
@@ -31,6 +35,9 @@ class WeaponCombatSystem(private val rng: Random = Random.Default) {
         onEnemyKilled: (EnemyEntity) -> Unit
     ) {
         if (!player.isAlive) return
+        if (swordQiBurstCooldown > 0f) {
+            swordQiBurstCooldown = (swordQiBurstCooldown - dt).coerceAtLeast(0f)
+        }
 
         // 1. Update Orbiting Bagua Blades (Bát Quái Luân / Thái Cực Vô Cực Luân)
         updateBaguaOrbit(dt, player, stats, weaponManager, pools, sound, onEnemyKilled)
@@ -179,6 +186,11 @@ class WeaponCombatSystem(private val rng: Random = Random.Default) {
         val lv = data.statsForLevel(level)
         val evolved = level >= 5
         val color = if (evolved) data.evolvedColor else data.primaryColor
+        val bonusExtraProj = when {
+            EquipmentSpecialEffect.MYTHIC_RESONANCE in stats.activeEquipmentEffects && rng.nextFloat() < 0.25f -> 1
+            EquipmentSpecialEffect.EXTRA_PROJECTILE_CHANCE in stats.activeEquipmentEffects && rng.nextFloat() < 0.18f -> 1
+            else -> 0
+        }
 
         when (weaponId) {
             // 1. Thanh Phong Kiếm -> Lv5 Vạn Kiếm Quy Tông
@@ -191,8 +203,9 @@ class WeaponCombatSystem(private val rng: Random = Random.Default) {
                 }
                 val speed = stats.finalProjectileSpeed(lv.projectileSpeed)
                 val spreadStep = if (evolved) 0.16f else 0.13f
-                val half = (lv.projectileCount - 1) * 0.5f
-                for (i in 0 until lv.projectileCount) {
+                val totalProj = lv.projectileCount + bonusExtraProj
+                val half = (totalProj - 1) * 0.5f
+                for (i in 0 until totalProj) {
                     val p = pools.acquireProjectile() ?: break
                     val a = baseAngle + (i - half) * spreadStep
                     p.reset(
@@ -915,10 +928,33 @@ class WeaponCombatSystem(private val rng: Random = Random.Default) {
         var dmg = stats.finalDamage(baseDamage)
         if (isCrit) dmg *= stats.critDamage
         if (enemy.vulnTimer > 0f) dmg *= 1.25f
+        if (enemy.shieldTimer > 0f) dmg *= 0.65f // Shielded enemy mitigation
 
         val finalDmg = dmg.coerceAtLeast(1f)
         enemy.hp -= finalDmg
         enemy.hitFlashTimer = 0.11f
+
+        // Bounded Legendary/Mythic Sword-Qi Crit Burst (cooldown-gated, non-recursive!)
+        if (isCrit && swordQiBurstCooldown <= 0f) {
+            val isMythic = EquipmentSpecialEffect.MYTHIC_RESONANCE in stats.activeEquipmentEffects
+            val isLegendary = EquipmentSpecialEffect.SWORD_QI_BURST in stats.activeEquipmentEffects
+            if (isMythic || isLegendary) {
+                swordQiBurstCooldown = if (isMythic) 1.0f else 1.25f
+                val burstR = if (isMythic) 96f else 82f
+                val burstDmg = (finalDmg * if (isMythic) 0.35f else 0.25f).coerceAtLeast(2f)
+                val burstColor = if (isMythic) Color(0xFFFF3855) else Color(0xFFFFD700)
+                pools.spawnShockwave(enemy.x, enemy.y, burstR, burstColor, duration = 0.26f, strokeWidth = 5f)
+                for (other in pools.enemies) {
+                    if (!other.active || other.instanceId == enemy.instanceId) continue
+                    val d = hypot(other.x - enemy.x, other.y - enemy.y)
+                    if (d <= burstR + other.radius) {
+                        other.hp -= burstDmg
+                        other.hitFlashTimer = 0.08f
+                        if (other.hp <= 0f) onEnemyKilled(other)
+                    }
+                }
+            }
+        }
 
         if (knockbackForce > 0f) {
             val resist = when (enemy.tier) {

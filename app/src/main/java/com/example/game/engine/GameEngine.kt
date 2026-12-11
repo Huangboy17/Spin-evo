@@ -19,6 +19,11 @@ import com.example.game.data.CultivationRealmRegistry
 import com.example.game.data.PassiveRegistry
 import com.example.game.data.WeaponId
 import com.example.game.data.WeaponRegistry
+import com.example.game.dungeon.DungeonConfig
+import com.example.game.dungeon.DungeonDifficulty
+import com.example.game.dungeon.DungeonManager
+import com.example.game.dungeon.DungeonRegistry
+import com.example.game.meta.MetaStatBonuses
 import com.example.game.stats.CharacterStats
 import com.example.game.systems.ChestManager
 import com.example.game.systems.EnemyEntity
@@ -27,6 +32,7 @@ import com.example.game.systems.LevelUpManager
 import com.example.game.systems.ObjectPoolManager
 import com.example.game.systems.PassiveManager
 import com.example.game.systems.PlayerState
+import com.example.game.systems.SupportItemKind
 import com.example.game.systems.WaveAndBossManager
 import com.example.game.systems.WeaponCombatSystem
 import com.example.game.systems.WeaponManager
@@ -63,10 +69,20 @@ class GameEngine(
     var shakeOffsetX: Float = 0f
     var shakeOffsetY: Float = 0f
 
-    // Match State
+    // Match & Active Dungeon State
+    var activeDungeon: DungeonConfig = DungeonRegistry.defaultDungeon()
+        private set
+    var activeDifficulty: DungeonDifficulty = DungeonDifficulty.NORMAL
+        private set
+    var activeRunId: String = ""
+        private set
     var elapsedMatchSec: Float = 0f
         private set
     var kills: Int = 0
+        private set
+    var elitesKilled: Int = 0
+        private set
+    var runLinhThachPickedUp: Int = 0
         private set
     var score: Int = 0
         private set
@@ -95,24 +111,35 @@ class GameEngine(
     val isSimulationFrozen: Boolean
         get() = isPaused || levelUpManager.isWaitingForChoice || activeChestReward != null
 
-    fun startNewMatch(startingWeapon: WeaponId = WeaponId.THANH_PHONG_KIEM) {
+    fun startNewMatch(
+        startingWeapon: WeaponId = WeaponId.THANH_PHONG_KIEM,
+        dungeon: DungeonConfig = DungeonRegistry.defaultDungeon(),
+        difficulty: DungeonDifficulty = DungeonDifficulty.NORMAL,
+        metaBonuses: MetaStatBonuses = MetaStatBonuses.EMPTY
+    ) {
+        activeDungeon = dungeon
+        activeDifficulty = difficulty
+        activeRunId = "run_${System.currentTimeMillis()}_${rng.nextInt(10000, 99999)}"
+
         player.reset()
-        stats.resetToBase()
+        stats.resetToBase(metaBonuses)
         weaponManager.reset(startingWeapon)
         passiveManager.reset()
         levelUpManager.reset()
         pools.clearAll()
-        waveManager.reset()
+        waveManager.configureDungeon(dungeon, difficulty)
 
         elapsedMatchSec = 0f
         kills = 0
+        elitesKilled = 0
+        runLinhThachPickedUp = 0
         score = 0
         isPaused = false
         matchEndedFired = false
         activeChestReward = null
         activeEvolutionBanner = null
-        bannerText = "ĐỢT 1 — YÊU MA XÂM LƯỢC!"
-        bannerTimer = 2.4f
+        bannerText = "${dungeon.name.uppercase()} • ${difficulty.displayName.uppercase()}"
+        bannerTimer = 2.6f
         joyX = 0f
         joyY = 0f
 
@@ -405,23 +432,45 @@ class GameEngine(
 
         // Drop EXP Spirit Stone(s)
         pools.spawnExpGem(enemy.x, enemy.y, enemy.expValue)
+        waveManager.onEnemyDiedSpecial(enemy, pools)
+
+        // Support item & Linh Thạch drops
+        if (enemy.tier == EnemyTier.NORMAL) {
+            val roll = rng.nextFloat()
+            if (roll < 0.022f) {
+                pools.spawnSupportItem(enemy.x + 14f, enemy.y - 8f, SupportItemKind.POTION_HP)
+            } else if (roll < 0.032f) {
+                pools.spawnSupportItem(enemy.x - 14f, enemy.y + 8f, SupportItemKind.MAGNET)
+            } else if (roll < 0.055f) {
+                pools.spawnSupportItem(enemy.x, enemy.y + 14f, SupportItemKind.LINH_THACH_DROP)
+            }
+        }
 
         // Elite / Boss Treasure Chest drops
         if (enemy.tier == EnemyTier.ELITE) {
+            elitesKilled++
             if (rng.nextFloat() < 0.75f) {
                 pools.spawnChest(enemy.x, enemy.y, fromBossOrElite = true)
+            }
+            pools.spawnSupportItem(enemy.x - 24f, enemy.y + 14f, SupportItemKind.LINH_THACH_DROP)
+            if (rng.nextFloat() < 0.45f) {
+                val kind = if (rng.nextBoolean()) SupportItemKind.POTION_HP else SupportItemKind.MAGNET
+                pools.spawnSupportItem(enemy.x + 34f, enemy.y + 12f, kind)
             }
             pools.spawnShockwave(enemy.x, enemy.y, 120f, Color(0xFFFFD700), duration = 0.38f, strokeWidth = 6f)
         } else if (enemy.tier == EnemyTier.BOSS) {
             waveManager.recordBossDefeated()
-            pools.spawnChest(enemy.x, enemy.y, fromBossOrElite = true)
             for (i in 0 until 6) {
                 val a = i * (2f * PI.toFloat() / 6f)
                 pools.spawnExpGem(enemy.x + cos(a) * 44f, enemy.y + sin(a) * 44f, 45)
             }
             pools.spawnShockwave(enemy.x, enemy.y, 260f, Color(0xFFFFD700), duration = 0.6f, strokeWidth = 9f)
             shakeIntensity = maxOf(shakeIntensity, 14f)
-            showBanner("ĐÃ TRẢM MA TÔN ${enemy.name.uppercase()}! +500 ĐIỂM", 3.0f)
+            showBanner("CHIẾN THẮNG! ĐÃ TRẢM ${enemy.name.uppercase()}!", 3.0f)
+            if (!matchEndedFired && waveManager.finalBossSpawned) {
+                finishMatch(victory = true)
+                return
+            }
         }
 
         // Death burst particles
@@ -474,7 +523,53 @@ class GameEngine(
             }
         }
 
-        // 2. Golden Treasure Chests
+        // 2. Support Item Pickups (potion_hp & magnet)
+        val supportPickupR = GameConfig.PLAYER_BODY_RADIUS + 24f
+        val supportPickupSq = supportPickupR * supportPickupR
+        for (si in pools.supportItems) {
+            if (!si.active) continue
+            si.bobPhase += dt * 4.2f
+            val dx = player.position.x - si.x
+            val dy = player.position.y - si.y
+            if (dx * dx + dy * dy <= supportPickupSq) {
+                si.active = false
+                sound.play(SoundEffect.POWERUP_PICKUP)
+                when (si.kind) {
+                    SupportItemKind.POTION_HP -> {
+                        val healAmount = (stats.maxHp * 0.30f).coerceAtLeast(30f)
+                        stats.heal(healAmount)
+                        pools.spawnShockwave(player.position.x, player.position.y, 110f, Color(0xFF22C55E), duration = 0.34f, strokeWidth = 5f)
+                        pools.spawnFloatingText(
+                            player.position.x,
+                            player.position.y - 38f,
+                            "+${healAmount.roundToInt()} HP",
+                            Color(0xFF4ADE80),
+                            scale = 1.15f
+                        )
+                    }
+                    SupportItemKind.MAGNET -> {
+                        for (g in pools.expGems) {
+                            if (g.active) g.magnetized = true
+                        }
+                        pools.spawnShockwave(player.position.x, player.position.y, 240f, Color(0xFF00F0FF), duration = 0.45f, strokeWidth = 6.5f)
+                        showBanner("NAM CHÂM HÚT TOÀN BỘ LINH THẠCH!", 1.8f)
+                    }
+                    SupportItemKind.LINH_THACH_DROP -> {
+                        val gained = 6 + activeDungeon.index * 3 + activeDifficulty.order * 2
+                        runLinhThachPickedUp += gained
+                        pools.spawnFloatingText(
+                            player.position.x,
+                            player.position.y - 36f,
+                            "+$gained Linh Thạch",
+                            Color(0xFF38BDF8),
+                            scale = 1.0f
+                        )
+                    }
+                }
+            }
+        }
+
+        // 3. Golden Treasure Chests
         val iter = pools.chests.iterator()
         while (iter.hasNext()) {
             val chest = iter.next()
@@ -543,7 +638,8 @@ class GameEngine(
         }
     }
 
-    private fun finishMatch() {
+    private fun finishMatch(victory: Boolean = false) {
+        if (matchEndedFired) return
         matchEndedFired = true
         val (bestWeaponId, bestWeaponLv) = weaponManager.strongestWeapon()
         val bestWeaponData = WeaponRegistry.get(bestWeaponId)
@@ -557,12 +653,20 @@ class GameEngine(
             survivalTimeSec = elapsedMatchSec,
             waveReached = waveManager.currentWave,
             kills = kills,
-            score = score + (elapsedMatchSec * 5f).roundToInt(),
+            score = score + (elapsedMatchSec * 5f).roundToInt() + (if (victory) 1000 else 0),
             highestLevel = levelUpManager.level,
             strongestWeaponLabel = bestLabel,
             strongestWeaponLevel = bestWeaponLv,
             evolvedCount = weaponManager.evolvedCount(),
-            isNewRecord = false
+            isNewRecord = false,
+            runId = activeRunId,
+            victory = victory,
+            dungeonId = activeDungeon.id,
+            dungeonName = activeDungeon.name,
+            difficulty = activeDifficulty,
+            elitesKilled = elitesKilled,
+            bossesDefeated = waveManager.bossesDefeated,
+            bonusLinhThachPickedUp = runLinhThachPickedUp
         )
         onMatchEnded?.invoke(summary, waveManager.bossesDefeated)
     }
@@ -632,7 +736,13 @@ class GameEngine(
             activeChestReward = activeChestReward,
             activeEvolutionBanner = activeEvolutionBanner,
             statsSummary = statsSummary,
-            isPaused = isPaused
+            isPaused = isPaused,
+            dungeonName = activeDungeon.name,
+            difficultyName = activeDifficulty.displayName,
+            stageNumber = waveManager.currentStage,
+            stageLabel = DungeonManager.stageLabel(waveManager.currentStage),
+            bossCountdownSec = waveManager.bossCountdownSec(elapsedMatchSec),
+            runLinhThachEarned = runLinhThachPickedUp
         )
     }
 }

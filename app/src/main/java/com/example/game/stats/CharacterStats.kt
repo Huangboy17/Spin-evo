@@ -2,11 +2,14 @@ package com.example.game.stats
 
 import com.example.game.data.PassiveId
 import com.example.game.data.PassiveRegistry
+import com.example.game.meta.EquipmentSpecialEffect
+import com.example.game.meta.MetaStatBonuses
 import kotlin.math.max
 
 /**
  * Centralized Stat Manager (equivalent to CharacterStats.gd).
- * Always recomputes every stat deterministically from Lv1 base stats + current Passive levels.
+ * Deterministically recomputes every stat from Lv1 base stats + Meta bonuses (Account + Equipped Gear)
+ * + current In-Run Passive levels + Tier 5 Phá Giới.
  * Guarantees zero duplicate stacking regardless of how many times recalculate() is called.
  */
 class CharacterStats {
@@ -19,14 +22,21 @@ class CharacterStats {
         const val BASE_AREA_MULT = 1.0f
         const val BASE_CDR = 0.0f
         const val MAX_CDR = 0.40f
+        const val MAX_TOTAL_CDR = 0.58f
         const val BASE_CRIT_RATE = 0.05f
-        const val MAX_CRIT_RATE = 1.00f
+        const val MAX_CRIT_RATE = 0.90f
         const val BASE_CRIT_DAMAGE = 1.50f
         const val BASE_EXP_MAGNET_RADIUS = 80f
         const val BASE_PROJECTILE_SPEED_MULT = 1.0f
         const val BASE_EXP_GAIN_MULT = 1.0f
         const val BASE_HP_REGEN_PER_SEC = 0f
+        const val MAX_TOTAL_MOVE_SPEED_MULT = 2.15f
     }
+
+    private var metaBonuses: MetaStatBonuses = MetaStatBonuses.EMPTY
+
+    val activeEquipmentEffects: Set<EquipmentSpecialEffect>
+        get() = metaBonuses.activeEffects
 
     var maxHp: Float = BASE_MAX_HP
         private set
@@ -61,23 +71,19 @@ class CharacterStats {
     var phaGioiTier: Int = 0
         private set
 
-    fun resetToBase() {
+    fun resetToBase(bonuses: MetaStatBonuses = MetaStatBonuses.EMPTY) {
+        metaBonuses = bonuses
         characterLevel = 1
         phaGioiTier = 0
         maxHp = BASE_MAX_HP
         currentHp = BASE_MAX_HP
-        armor = BASE_ARMOR
-        moveSpeedMultiplier = 1.0f
-        moveSpeed = BASE_MOVE_SPEED
-        damageMultiplier = BASE_DAMAGE_MULT
-        areaMultiplier = BASE_AREA_MULT
-        cooldownReduction = BASE_CDR
-        critRate = BASE_CRIT_RATE
-        critDamage = BASE_CRIT_DAMAGE
-        expMagnetRadius = BASE_EXP_MAGNET_RADIUS
-        projectileSpeedMultiplier = BASE_PROJECTILE_SPEED_MULT
-        hpRegenPerSec = BASE_HP_REGEN_PER_SEC
-        expGainMultiplier = BASE_EXP_GAIN_MULT
+        recalculate(emptyMap())
+        currentHp = maxHp
+    }
+
+    fun setMetaBonuses(bonuses: MetaStatBonuses, passiveLevels: Map<PassiveId, Int> = emptyMap()) {
+        metaBonuses = bonuses
+        recalculate(passiveLevels)
     }
 
     /**
@@ -113,19 +119,22 @@ class CharacterStats {
         val regenLv = passiveLevels[PassiveId.HOI_XUAN_CONG] ?: 0
         val expLv = passiveLevels[PassiveId.NGO_DAO_KINH] ?: 0
 
-        cooldownReduction = (BASE_CDR + PassiveRegistry.cdrBonus(cdrLv)).coerceIn(0f, MAX_CDR)
-        moveSpeedMultiplier = 1.0f + PassiveRegistry.moveSpeedBonus(speedLv)
+        val meta = metaBonuses.stats
+        val cdrCap = if (meta.cdr > 0f) MAX_TOTAL_CDR else MAX_CDR
+        cooldownReduction = (BASE_CDR + PassiveRegistry.cdrBonus(cdrLv) + meta.cdr).coerceIn(0f, cdrCap)
+        moveSpeedMultiplier = (1.0f + PassiveRegistry.moveSpeedBonus(speedLv) + meta.moveSpeedPercent)
+            .coerceIn(0.6f, MAX_TOTAL_MOVE_SPEED_MULT)
         moveSpeed = BASE_MOVE_SPEED * moveSpeedMultiplier
-        areaMultiplier = BASE_AREA_MULT + PassiveRegistry.areaBonus(areaLv)
-        damageMultiplier = BASE_DAMAGE_MULT + PassiveRegistry.damageBonus(dmgLv) + phaGioiBonus
-        projectileSpeedMultiplier = BASE_PROJECTILE_SPEED_MULT + PassiveRegistry.projectileSpeedBonus(projSpdLv)
-        critRate = (BASE_CRIT_RATE + PassiveRegistry.critRateBonus(critLv)).coerceIn(0f, MAX_CRIT_RATE)
-        critDamage = BASE_CRIT_DAMAGE
-        armor = BASE_ARMOR + PassiveRegistry.armorBonus(armorHpLv)
-        maxHp = BASE_MAX_HP * (1.0f + PassiveRegistry.maxHpPercentBonus(armorHpLv) + phaGioiBonus)
-        expMagnetRadius = BASE_EXP_MAGNET_RADIUS * (1.0f + PassiveRegistry.expMagnetBonus(magnetLv))
-        hpRegenPerSec = BASE_HP_REGEN_PER_SEC + PassiveRegistry.hpRegenPerSec(regenLv)
-        expGainMultiplier = BASE_EXP_GAIN_MULT + PassiveRegistry.expGainBonus(expLv)
+        areaMultiplier = BASE_AREA_MULT + PassiveRegistry.areaBonus(areaLv) + meta.areaPercent
+        damageMultiplier = BASE_DAMAGE_MULT + PassiveRegistry.damageBonus(dmgLv) + meta.damagePercent + phaGioiBonus
+        projectileSpeedMultiplier = BASE_PROJECTILE_SPEED_MULT + PassiveRegistry.projectileSpeedBonus(projSpdLv) + meta.projectileSpeedPercent
+        critRate = (BASE_CRIT_RATE + PassiveRegistry.critRateBonus(critLv) + meta.critRate).coerceIn(0f, MAX_CRIT_RATE)
+        critDamage = BASE_CRIT_DAMAGE + meta.critDamage
+        armor = BASE_ARMOR + PassiveRegistry.armorBonus(armorHpLv) + meta.armor
+        maxHp = (BASE_MAX_HP + meta.flatHp) * (1.0f + PassiveRegistry.maxHpPercentBonus(armorHpLv) + meta.hpPercent + phaGioiBonus)
+        expMagnetRadius = BASE_EXP_MAGNET_RADIUS * (1.0f + PassiveRegistry.expMagnetBonus(magnetLv) + meta.magnetPercent)
+        hpRegenPerSec = BASE_HP_REGEN_PER_SEC + PassiveRegistry.hpRegenPerSec(regenLv) + meta.hpRegenPerSec
+        expGainMultiplier = BASE_EXP_GAIN_MULT + PassiveRegistry.expGainBonus(expLv) + meta.expGainPercent
 
         val hpGain = (maxHp - previousMaxHp).coerceAtLeast(0f)
         currentHp = (currentHp + hpGain).coerceIn(0f, maxHp)
@@ -155,8 +164,16 @@ class CharacterStats {
 
     fun heal(amount: Float): Float {
         if (amount <= 0f || currentHp <= 0f) return 0f
+        val effectiveAmount = if (
+            EquipmentSpecialEffect.PENDANT_GUARD in activeEquipmentEffects &&
+            currentHp < maxHp * 0.35f
+        ) {
+            amount * 1.40f
+        } else {
+            amount
+        }
         val before = currentHp
-        currentHp = (currentHp + amount).coerceAtMost(maxHp)
+        currentHp = (currentHp + effectiveAmount).coerceAtMost(maxHp)
         return currentHp - before
     }
 
