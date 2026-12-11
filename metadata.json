@@ -1,0 +1,6 @@
+{
+  "name": "Spin Evo",
+  "description": "Neon Arena Survival — Top-down 2D offline action game with auto-orbiting evolving weapons, smart Bot AI, and power-ups.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

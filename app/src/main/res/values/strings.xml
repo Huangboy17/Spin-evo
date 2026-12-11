@@ -1,0 +1,32 @@
+<resources>
+    <string name="app_name">Spin Evo</string>
+    <string name="subtitle_xianxia_survivor">TU TIÊN SINH TỒN • ROGUELIKE</string>
+    <string name="btn_play_now">XUẤT CHIẾN</string>
+    <string name="btn_collection">TÀNG KINH CÁC</string>
+    <string name="btn_play_again">TÁI CHIẾN</string>
+    <string name="btn_back_menu">VỀ TÔNG MÔN</string>
+    <string name="btn_resume">TIẾP TỤC</string>
+    <string name="btn_back">QUAY LẠI</string>
+    <string name="label_best_survival">KỶ LỤC SINH TỒN</string>
+    <string name="label_games_played">Trận đã chinh chiến</string>
+    <string name="label_total_kills">Tổng yêu ma đã trảm</string>
+    <string name="label_max_level">Cảnh giới cao nhất</string>
+    <string name="label_best_weapon">Tuyệt kỹ mạnh nhất</string>
+    <string name="label_best_wave">Đợt quái cao nhất</string>
+    <string name="label_survival_time">THỜI GIAN SINH TỒN</string>
+    <string name="label_kills">YÊU MA TIÊU DIỆT</string>
+    <string name="label_wave_reached">ĐỢT YÊU MA</string>
+    <string name="label_score">ĐIỂM CÔNG ĐỨC</string>
+    <string name="label_new_record">KỶ LỤC MỚI!</string>
+    <string name="label_game_over">ĐẠO TÂM BẤT DIỆT</string>
+    <string name="label_paused">TẠM DỪNG TU LUYỆN</string>
+    <string name="label_collection_title">TÀNG KINH CÁC</string>
+    <string name="label_tab_weapons">10 Vũ Khí</string>
+    <string name="label_tab_passives">10 Võ Công</string>
+    <string name="label_tab_skins">Cảnh Giới</string>
+    <string name="label_tab_records">Thành Tích</string>
+    <string name="hint_drag_move">Chạm &amp; kéo để di chuyển tự do • Vũ khí tự động tấn công</string>
+    <string name="cd_toggle_sound">Bật hoặc tắt âm thanh</string>
+    <string name="cd_pause_game">Tạm dừng trận đấu</string>
+    <string name="cd_close_collection">Đóng Tàng Kinh Các</string>
+</resources>
