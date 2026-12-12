@@ -110,7 +110,7 @@ fun ShopScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .widthIn(max = 600.dp)
+                .widthIn(max = 1040.dp)
                 .align(Alignment.TopCenter)
         ) {
             // Header + Dual Currencies + History button
@@ -269,7 +269,7 @@ fun ShopScreen(
                             val btnLabel = when {
                                 equipped -> "ĐANG MẶC"
                                 owned -> "ĐÃ CÓ"
-                                isBillingPack -> (offer.reward as ShopOfferReward.BillingTienNgocPack).displayPriceVnd
+                                isBillingPack -> offer.reward.displayPriceVnd
                                 else -> if (offer.currency == CurrencyType.LINH_THACH) "💎 ${offer.price}" else "✨ ${offer.price}"
                             }
                             val enabled = !owned && !equipped && levelMet && canAfford

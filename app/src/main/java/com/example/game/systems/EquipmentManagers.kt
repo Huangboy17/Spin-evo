@@ -2,6 +2,7 @@ package com.example.game.systems
 
 import com.example.game.core.ChestReward
 import com.example.game.core.GameConfig
+import com.example.game.core.PairingEvolutionStatus
 import com.example.game.core.UpgradeChoice
 import com.example.game.data.PassiveId
 import com.example.game.data.PassiveRegistry
@@ -253,14 +254,54 @@ object UpgradePoolManager {
             val currentLv = weaponManager.getLevel(wId)
             val nextLv = currentLv + 1
             val nextStats = data.statsForLevel(nextLv)
+            val curStats = if (currentLv >= 1) data.statsForLevel(currentLv) else null
             val effectiveDmg = stats.finalDamage(nextStats.damage).roundToInt()
+            val curEffectiveDmg = curStats?.let { stats.finalDamage(it.damage).roundToInt() }
+            val isEvo = (currentLv == WeaponRegistry.EVOLUTION_REQUIRED_LEVEL && nextLv == WeaponRegistry.MAX_LEVEL)
+
+            val pairedPassiveData = PassiveRegistry.get(data.pairedPassiveId)
+            val pairedPassiveLv = passiveManager.getLevel(data.pairedPassiveId)
+            val status = when {
+                isEvo -> PairingEvolutionStatus.READY_TO_EVOLVE
+                nextLv >= WeaponRegistry.MAX_LEVEL -> PairingEvolutionStatus.ALREADY_EVOLVED
+                pairedPassiveLv >= 1 && nextLv >= WeaponRegistry.EVOLUTION_REQUIRED_LEVEL -> PairingEvolutionStatus.READY_TO_EVOLVE
+                pairedPassiveLv >= 1 -> PairingEvolutionStatus.BUILDING_PAIR
+                currentLv >= 1 -> PairingEvolutionStatus.MISSING_PASSIVE
+                else -> PairingEvolutionStatus.NONE_OWNED
+            }
+
+            val highlights = buildList {
+                if (curEffectiveDmg != null && effectiveDmg > curEffectiveDmg) {
+                    val pct = (((effectiveDmg - curEffectiveDmg) * 100f) / curEffectiveDmg.coerceAtLeast(1)).roundToInt()
+                    add("+$pct% Dame")
+                } else {
+                    add("$effectiveDmg Dame")
+                }
+                if (curStats != null && nextStats.projectileCount > curStats.projectileCount) {
+                    val delta = nextStats.projectileCount - curStats.projectileCount
+                    add("+$delta Đòn")
+                }
+                if (curStats != null && nextStats.cooldownSec < curStats.cooldownSec) {
+                    val cdPct = (((curStats.cooldownSec - nextStats.cooldownSec) * 100f) / curStats.cooldownSec.coerceAtLeast(0.01f)).roundToInt()
+                    if (cdPct > 0) add("-$cdPct% Hồi")
+                }
+                if (curStats != null && nextStats.area > curStats.area) {
+                    val areaPct = (((nextStats.area - curStats.area) * 100f) / curStats.area.coerceAtLeast(1f)).roundToInt()
+                    if (areaPct > 0) add("+$areaPct% Phạm vi")
+                }
+            }
+
             choices.add(
                 UpgradeChoice.WeaponUpgrade(
                     weapon = data,
                     currentLevel = currentLv,
                     nextLevel = nextLv,
                     effectiveDamage = effectiveDmg,
-                    isEvolution = (currentLv == WeaponRegistry.EVOLUTION_REQUIRED_LEVEL && nextLv == WeaponRegistry.MAX_LEVEL)
+                    isEvolution = isEvo,
+                    pairedPassive = pairedPassiveData,
+                    pairedPassiveLevel = pairedPassiveLv,
+                    pairingStatus = status,
+                    statHighlights = highlights.take(3)
                 )
             )
         }
@@ -269,18 +310,26 @@ object UpgradePoolManager {
             val data = PassiveRegistry.get(pId)
             val currentLv = passiveManager.getLevel(pId)
             val nextLv = currentLv + 1
+            val pairedWeapon = WeaponRegistry.get(data.pairedWeaponId)
+            val pairedWeaponLv = weaponManager.getLevel(data.pairedWeaponId)
             // Strictly show ĐỘT PHÁ badge ONLY if player ALREADY owns the paired weapon
-            val pairedWeaponData = if (weaponManager.isOwned(data.pairedWeaponId)) {
-                WeaponRegistry.get(data.pairedWeaponId)
-            } else {
-                null
+            val breakthroughWeaponData = if (pairedWeaponLv >= 1) pairedWeapon else null
+            val status = when {
+                pairedWeaponLv >= WeaponRegistry.MAX_LEVEL -> PairingEvolutionStatus.ALREADY_EVOLVED
+                pairedWeaponLv == WeaponRegistry.EVOLUTION_REQUIRED_LEVEL -> PairingEvolutionStatus.READY_TO_EVOLVE
+                pairedWeaponLv >= 1 -> PairingEvolutionStatus.BUILDING_PAIR
+                currentLv >= 1 -> PairingEvolutionStatus.MISSING_WEAPON
+                else -> PairingEvolutionStatus.NONE_OWNED
             }
             choices.add(
                 UpgradeChoice.PassiveUpgrade(
                     passive = data,
                     currentLevel = currentLv,
                     nextLevel = nextLv,
-                    breakthroughWeapon = pairedWeaponData
+                    breakthroughWeapon = breakthroughWeaponData,
+                    pairedWeapon = pairedWeapon,
+                    pairedWeaponLevel = pairedWeaponLv,
+                    pairingStatus = status
                 )
             )
         }

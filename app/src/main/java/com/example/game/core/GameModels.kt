@@ -1,6 +1,13 @@
 package com.example.game.core
 
 import androidx.compose.ui.graphics.Color
+import com.example.game.cultivation.DharmaFormId
+import com.example.game.cultivation.MountTier
+import com.example.game.cultivation.SpiritPetTier
+import com.example.game.cultivation.SpiritRootId
+import com.example.game.cultivation.SupremeArtifactId
+import com.example.game.cultivation.TienLucManager
+import com.example.game.cultivation.WingHaloTier
 import com.example.game.data.CultivationRealmRegistry
 import com.example.game.data.CultivationRealmState
 import com.example.game.data.PassiveData
@@ -101,6 +108,34 @@ enum class GameScreen {
     QUESTS
 }
 
+enum class ScreenOrientationMode(val displayName: String) {
+    LANDSCAPE("Màn hình Ngang"),
+    PORTRAIT("Màn hình Dọc");
+
+    companion object {
+        fun fromNameOrDefault(raw: String?): ScreenOrientationMode =
+            entries.firstOrNull { it.name == raw } ?: LANDSCAPE
+    }
+}
+
+enum class BgmMode {
+    NONE,
+    MENU,
+    BATTLE
+}
+
+/**
+ * Visual pairing & evolution readiness status displayed on every Level-Up card (Section 1.5).
+ */
+enum class PairingEvolutionStatus(val label: String) {
+    NONE_OWNED("Chưa hình thành bộ đôi"),
+    MISSING_PASSIVE("Cần tìm công pháp ghép cặp"),
+    MISSING_WEAPON("Cần tìm vũ khí ghép cặp"),
+    BUILDING_PAIR("Đã có bộ đôi • Đang nâng cấp"),
+    READY_TO_EVOLVE("ĐỦ ĐIỀU KIỆN TIẾN HÓA!"),
+    ALREADY_EVOLVED("CẤP THẦN")
+}
+
 /**
  * Roguelike Level-Up card choices generated strictly by UpgradePoolManager.
  */
@@ -110,14 +145,21 @@ sealed class UpgradeChoice {
         val currentLevel: Int, // 0 if new weapon
         val nextLevel: Int,
         val effectiveDamage: Int,
-        val isEvolution: Boolean
+        val isEvolution: Boolean,
+        val pairedPassive: PassiveData = com.example.game.data.PassiveRegistry.get(weapon.pairedPassiveId),
+        val pairedPassiveLevel: Int = 0,
+        val pairingStatus: PairingEvolutionStatus = PairingEvolutionStatus.NONE_OWNED,
+        val statHighlights: List<String> = emptyList()
     ) : UpgradeChoice()
 
     data class PassiveUpgrade(
         val passive: PassiveData,
         val currentLevel: Int, // 0 if new passive
         val nextLevel: Int,
-        val breakthroughWeapon: WeaponData? // Non-null ONLY if player ALREADY owns paired weapon!
+        val breakthroughWeapon: WeaponData?, // Non-null ONLY if player ALREADY owns paired weapon!
+        val pairedWeapon: WeaponData = com.example.game.data.WeaponRegistry.get(passive.pairedWeaponId),
+        val pairedWeaponLevel: Int = 0,
+        val pairingStatus: PairingEvolutionStatus = PairingEvolutionStatus.NONE_OWNED
     ) : UpgradeChoice()
 
     data object Heal30Percent : UpgradeChoice()
@@ -222,7 +264,18 @@ data class HudSnapshot(
     val stageNumber: Int = 1,
     val stageLabel: String = "Giai đoạn 1: Khởi Đầu",
     val bossCountdownSec: Float = 0f,
-    val runLinhThachEarned: Int = 0
+    val runLinhThachEarned: Int = 0,
+    val awaitingRevive: Boolean = false,
+    val revivesUsed: Int = 0,
+    val revivesRemaining: Int = GameConfig.MAX_REVIVES_PER_RUN,
+    val nextReviveCostLinhThach: Int? = GameConfig.reviveCostLinhThach(0),
+    // --- Active Xianxia Combat Pillars (Chí Bảo & Pháp Tướng Thiên Địa) ---
+    val artifactId: SupremeArtifactId = SupremeArtifactId.DONG_HOANG_CHUNG,
+    val artifactCooldownSec: Float = 0f,
+    val artifactMaxCooldownSec: Float = SupremeArtifactId.DONG_HOANG_CHUNG.cooldownSec,
+    val dharmaId: DharmaFormId = DharmaFormId.KIEM_TIEN_PHAP_TUONG,
+    val daoVanProgress: Float = 0f,
+    val dharmaActiveRemainingSec: Float = 0f
 )
 
 data class MatchSummary(
@@ -244,7 +297,9 @@ data class MatchSummary(
     val elitesKilled: Int = 0,
     val bossesDefeated: Int = 0,
     val bonusLinhThachPickedUp: Int = 0,
-    val rewardReport: RunRewardReport? = null
+    val rewardReport: RunRewardReport? = null,
+    val nonSummonKills: Int = kills,
+    val revivesUsedInRun: Int = 0
 )
 
 data class SaveProfile(
@@ -257,6 +312,10 @@ data class SaveProfile(
     val highestWeaponLevel: Int = 1,
     val highestWeaponLabel: String = "Thanh Phong Kiếm Lv1",
     val soundEnabled: Boolean = true,
+    val bgmVolume: Float = 0.65f,
+    val sfxVolume: Float = 0.85f,
+    val weaponVfxAlpha: Float = 1.0f,
+    val orientationMode: ScreenOrientationMode = ScreenOrientationMode.LANDSCAPE,
     val unlockedAchievements: Set<String> = emptySet(),
     // --- Schema v3 Persistent Account & Meta Progression Data ---
     val accountName: String = "Kiếm Tu Đệ Tử",
@@ -278,7 +337,27 @@ data class SaveProfile(
     val unlockedCosmetics: Set<String> = emptySet(),
     val equippedCosmeticId: String? = null,
     val transactionHistory: List<TransactionRecord> = emptyList(),
-    val claimedRunIds: Set<String> = emptySet()
+    val claimedRunIds: Set<String> = emptySet(),
+    // --- Schema v4 Pure Xianxia Cultivation System (40 Realms Tu Vi, Tiên Lực, 6 Pillars, 8 Roots, AFK) ---
+    val tuViLevel: Int = 1,
+    val tuViExp: Int = 0,
+    val tribulationPity: Int = 0,
+    val tienLuc: Int = TienLucManager.BASE_MAX_TIEN_LUC,
+    val lastTienLucRegenMs: Long = 0L,
+    val lastDailyTienLucDay: Long = 0L,
+    val linhDan: Int = 3,
+    val tienTinh: Int = 2,
+    val linhThao: Int = 12,
+    val gearShards: Int = 0,
+    val mountTier: Int = 1,
+    val wingHaloTier: Int = 1,
+    val spiritPetTier: Int = 1,
+    val equippedArtifact: SupremeArtifactId = SupremeArtifactId.DONG_HOANG_CHUNG,
+    val equippedDharma: DharmaFormId = DharmaFormId.KIEM_TIEN_PHAP_TUONG,
+    val spiritRoots: Map<SpiritRootId, Int> = emptyMap(),
+    val firstClearDungeonIds: Set<String> = emptySet(),
+    val lastAfkClaimMs: Long = 0L,
+    val highestObservedTimeMs: Long = 0L
 ) {
     fun resolveEquippedWeapon(): EquipmentInstance {
         val byUid = equippedWeaponUid?.let { uid -> inventory.firstOrNull { it.uid == uid && it.slot == EquipmentSlot.WEAPON } }
@@ -301,7 +380,14 @@ data class SaveProfile(
         AccountStatsManager.computeMetaBonuses(
             accountLevel = accountLevel,
             equippedWeapon = resolveEquippedWeapon(),
-            equippedAccessories = resolveEquippedAccessories()
+            equippedAccessories = resolveEquippedAccessories(),
+            tuViLevel = tuViLevel,
+            mountTier = MountTier.forTier(mountTier),
+            wingHaloTier = WingHaloTier.forTier(wingHaloTier),
+            spiritPetTier = SpiritPetTier.forTier(spiritPetTier),
+            equippedArtifact = equippedArtifact,
+            equippedDharma = equippedDharma,
+            spiritRoots = spiritRoots
         )
 }
 

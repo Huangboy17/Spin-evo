@@ -25,6 +25,8 @@ import com.example.game.data.CultivationRealmRegistry
 import com.example.game.data.CultivationRealmState
 import com.example.game.data.RealmAuraStyle
 import com.example.game.systems.ChestEntity
+import com.example.game.systems.EnemyAiState
+import com.example.game.systems.EnemyCombatRole
 import com.example.game.systems.EnemyEntity
 import com.example.game.systems.EnemyTier
 import com.example.ui.theme.NeonDangerRed
@@ -181,7 +183,8 @@ object ManhuaActorRenderer {
         hpRatio: Float?,
         timeSec: Float,
         realm: CultivationRealmState = CultivationRealmRegistry.forLevel(cosmetic.requiredLevel),
-        isMoving: Boolean = false
+        isMoving: Boolean = false,
+        reviveAuraTimer: Float = 0f
     ) {
         val alpha = if (invulnFlash && ((timeSec * 20f).toInt() % 2 == 0)) 0.55f else 1f
         // Original hero sprite faces RIGHT; flip horizontally when moving/facing LEFT
@@ -224,6 +227,60 @@ object ManhuaActorRenderer {
                     style = Stroke(width = 2.6f)
                 )
             }
+        }
+
+        // 2.5 Revive Tụ Linh Trận Pháp & 2-Second Invulnerability Shield Aura
+        if (reviveAuraTimer > 0f) {
+            val reviveAlpha = (reviveAuraTimer / GameConfig.REVIVE_INVULN_SEC).coerceIn(0.25f, 1f)
+            val formationR = u * 2.35f
+            withTransform({
+                translate(left = center.x, top = footY - 2f)
+                scale(scaleX = 1f, scaleY = 0.54f, pivot = Offset.Zero)
+                rotate(degrees = (timeSec * 110f) % 360f, pivot = Offset.Zero)
+            }) {
+                drawCircle(
+                    color = NeonGold.copy(alpha = 0.22f * reviveAlpha),
+                    radius = formationR,
+                    center = Offset.Zero
+                )
+                drawCircle(
+                    color = NeonGold.copy(alpha = 0.92f * reviveAlpha),
+                    radius = formationR,
+                    center = Offset.Zero,
+                    style = Stroke(width = 3.8f)
+                )
+                drawCircle(
+                    color = Color(0xFF38BDF8).copy(alpha = 0.85f * reviveAlpha),
+                    radius = formationR * 0.74f,
+                    center = Offset.Zero,
+                    style = Stroke(width = 2.6f)
+                )
+                for (i in 0 until 6) {
+                    val a = i * (2f * PI.toFloat() / 6f)
+                    drawLine(
+                        color = NeonGold.copy(alpha = 0.72f * reviveAlpha),
+                        start = Offset(cos(a) * formationR * 0.74f, sin(a) * formationR * 0.74f),
+                        end = Offset(cos(a) * formationR, sin(a) * formationR),
+                        strokeWidth = 2.4f
+                    )
+                }
+            }
+            // Converging spirit orbs circling hero during invulnerability
+            for (i in 0 until 6) {
+                val a = timeSec * 5.8f + i * (2f * PI.toFloat() / 6f)
+                val pull = 0.72f + 0.28f * sin(timeSec * 9f + i)
+                val ox = center.x + cos(a) * (u * 1.85f * pull)
+                val oy = center.y + sin(a) * (u * 1.45f * pull) - 6f
+                drawCircle(Color(0xFF38BDF8).copy(alpha = 0.75f * reviveAlpha), radius = 4.6f, center = Offset(ox, oy))
+                drawCircle(Color.White.copy(alpha = 0.9f * reviveAlpha), radius = 2.2f, center = Offset(ox, oy))
+            }
+            // Visible invulnerability bubble around hero
+            drawCircle(
+                color = Color(0xFF67E8F9).copy(alpha = 0.55f * reviveAlpha),
+                radius = spriteSize * 0.56f,
+                center = Offset(center.x, center.y - walkBounce),
+                style = Stroke(width = 3.0f)
+            )
         }
 
         // 3. Hero Sprite (alternating hero.png <-> hero_walk.png when moving)
@@ -364,7 +421,39 @@ object ManhuaActorRenderer {
 
         val u = enemy.radius
 
-        // Status Visuals: Protective Shield Aura (Shielder enemy role)
+        // Status Visuals: Support Haste Buff Ring under feet
+        if (enemy.hasteBuffTimer > 0f && enemy.tier != EnemyTier.BOSS) {
+            val br = spriteSize * 0.42f
+            drawOval(
+                color = NeonGold.copy(alpha = 0.72f),
+                topLeft = Offset(center.x - br, footY - br * 0.36f),
+                size = Size(br * 2f, br * 0.72f),
+                style = Stroke(width = 2.2f)
+            )
+        }
+
+        // Status Visuals: Casting / Charging Aura Indicator (Ranged / Summoner / Support / Controller / Exploder)
+        if (enemy.aiState == EnemyAiState.CAST_SKILL ||
+            (enemy.aiState == EnemyAiState.ATTACK_PREPARE && enemy.combatRole != EnemyCombatRole.MELEE)
+        ) {
+            val castCol = when (enemy.combatRole) {
+                EnemyCombatRole.SUMMONER -> Color(0xFFC084FC)
+                EnemyCombatRole.SUPPORT -> NeonGold
+                EnemyCombatRole.POISON_DENIAL -> Color(0xFF4ADE80)
+                EnemyCombatRole.CONTROLLER -> Color(0xFF38BDF8)
+                EnemyCombatRole.EXPLODER, EnemyCombatRole.CHARGER -> Color(0xFFFF5E1A)
+                else -> Color(0xFFFFD43B)
+            }
+            val pulseR = spriteSize * (0.48f + 0.08f * sin(timeSec * 14f))
+            drawCircle(
+                color = castCol.copy(alpha = 0.75f),
+                radius = pulseR,
+                center = bodyC,
+                style = Stroke(width = 2.6f)
+            )
+        }
+
+        // Status Visuals: Protective Shield Aura (Shielder/Support role)
         if (enemy.shieldTimer > 0f) {
             drawCircle(
                 color = Color(0x5538BDF8),

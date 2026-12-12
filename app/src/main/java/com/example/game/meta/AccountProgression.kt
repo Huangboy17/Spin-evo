@@ -1,11 +1,19 @@
 package com.example.game.meta
 
+import com.example.game.cultivation.DharmaFormId
+import com.example.game.cultivation.MountTier
+import com.example.game.cultivation.SpiritPetTier
+import com.example.game.cultivation.SpiritRootId
+import com.example.game.cultivation.SpiritRootManager
+import com.example.game.cultivation.SupremeArtifactId
+import com.example.game.cultivation.TuViProgressionConfig
+import com.example.game.cultivation.WingHaloTier
 import com.example.game.data.WeaponId
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /**
- * Meta stat bundle computed ONCE from Account Level + Equipped Main Weapon + Equipped Accessories.
+ * Meta stat bundle computed ONCE from Permanent Tu Vi + Equipped Gear + 6 Xianxia Pillars + 8 Spirit Roots.
  * Passed into CharacterStats.setMetaBonuses(...) so stats are NEVER double-stacked.
  */
 data class MetaStatBonuses(
@@ -13,7 +21,15 @@ data class MetaStatBonuses(
     val activeEffects: Set<EquipmentSpecialEffect> = emptySet(),
     val startingWeaponId: WeaponId = WeaponId.THANH_PHONG_KIEM,
     val startingWeaponQuality: ItemQuality = ItemQuality.COMMON,
-    val startingWeaponEnhance: Int = 0
+    val startingWeaponEnhance: Int = 0,
+    val tuViLevel: Int = 1,
+    val mountTier: MountTier = MountTier.THANH_TRUC_PHI_KIEM,
+    val wingHaloTier: WingHaloTier = WingHaloTier.THANH_QUANG_HOAN,
+    val spiritPetTier: SpiritPetTier = SpiritPetTier.THANH_HO,
+    val equippedArtifact: SupremeArtifactId = SupremeArtifactId.DONG_HOANG_CHUNG,
+    val equippedDharma: DharmaFormId = DharmaFormId.KIEM_TIEN_PHAP_TUONG,
+    val spiritRoots: Map<SpiritRootId, Int> = emptyMap(),
+    val contactDamageReduction: Float = 0f
 ) {
     companion object {
         val EMPTY = MetaStatBonuses()
@@ -122,9 +138,21 @@ object AccountStatsManager {
     fun computeMetaBonuses(
         accountLevel: Int,
         equippedWeapon: EquipmentInstance?,
-        equippedAccessories: Map<EquipmentSlot, EquipmentInstance>
+        equippedAccessories: Map<EquipmentSlot, EquipmentInstance>,
+        tuViLevel: Int? = null,
+        mountTier: MountTier? = null,
+        wingHaloTier: WingHaloTier? = null,
+        spiritPetTier: SpiritPetTier? = null,
+        equippedArtifact: SupremeArtifactId = SupremeArtifactId.DONG_HOANG_CHUNG,
+        equippedDharma: DharmaFormId = DharmaFormId.KIEM_TIEN_PHAP_TUONG,
+        spiritRoots: Map<SpiritRootId, Int> = emptyMap()
     ): MetaStatBonuses {
-        var total = AccountProgressionManager.baselineStatsForAccountLevel(accountLevel)
+        // Use Tu Vi base stats when Xianxia v4 profile passes tuViLevel; fallback to legacy accountLevel in old tests
+        var total = if (tuViLevel != null) {
+            TuViProgressionConfig.baseStatsForTuVi(tuViLevel)
+        } else {
+            AccountProgressionManager.baselineStatsForAccountLevel(accountLevel)
+        }
         val effects = linkedSetOf<EquipmentSpecialEffect>()
         val seenEffectTemplates = hashSetOf<String>()
 
@@ -144,6 +172,34 @@ object AccountStatsManager {
             if (eff != EquipmentSpecialEffect.NONE && seenEffectTemplates.add(item.templateId)) {
                 effects.add(eff)
             }
+        }
+
+        // Apply 6 Xianxia Pillar stats (single unified pass -> zero double-stacking!)
+        val activeMount = mountTier ?: MountTier.THANH_TRUC_PHI_KIEM
+        val activeWing = wingHaloTier ?: WingHaloTier.THANH_QUANG_HOAN
+        val activePet = spiritPetTier ?: SpiritPetTier.THANH_HO
+        var contactDr = 0f
+        if (mountTier != null) {
+            total += StatBonusBlock(
+                moveSpeedPercent = mountTier.moveSpeedBonus,
+                flatHp = mountTier.flatHpBonus
+            )
+            contactDr = mountTier.contactDamageReduction.coerceIn(0f, 0.25f)
+        }
+        if (wingHaloTier != null) {
+            total += StatBonusBlock(
+                damagePercent = wingHaloTier.damageBonus,
+                cdr = wingHaloTier.cdrBonus
+            )
+        }
+        if (spiritPetTier != null) {
+            total += StatBonusBlock(
+                critRate = spiritPetTier.critBonus,
+                magnetPercent = spiritPetTier.magnetBonus
+            )
+        }
+        if (spiritRoots.isNotEmpty()) {
+            total += SpiritRootManager.aggregateGlobalResonance(spiritRoots)
         }
 
         // Apply passive equipment effects that grant small bounded stat bonuses (once per effect!)
@@ -175,7 +231,15 @@ object AccountStatsManager {
             activeEffects = effects,
             startingWeaponId = equippedWeapon?.weaponId ?: WeaponId.THANH_PHONG_KIEM,
             startingWeaponQuality = equippedWeapon?.quality ?: ItemQuality.COMMON,
-            startingWeaponEnhance = equippedWeapon?.enhanceLevel ?: 0
+            startingWeaponEnhance = equippedWeapon?.enhanceLevel ?: 0,
+            tuViLevel = tuViLevel ?: accountLevel,
+            mountTier = activeMount,
+            wingHaloTier = activeWing,
+            spiritPetTier = activePet,
+            equippedArtifact = equippedArtifact,
+            equippedDharma = equippedDharma,
+            spiritRoots = spiritRoots,
+            contactDamageReduction = contactDr
         )
     }
 

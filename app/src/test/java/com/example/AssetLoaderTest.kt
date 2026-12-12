@@ -61,6 +61,12 @@ class AssetLoaderTest {
         assertNotNull(AssetLoader.get(AssetLoader.KEY_HERO_KIM_LONG))
         assertNotNull(AssetLoader.get(AssetLoader.KEY_SKIN_VAN_KIEM))
 
+        // Verify all 43 Visual-First Showcase & Cultivation expansion PNGs loaded cleanly (132 total PNGs!)
+        assertEquals(43, AssetLoader.optionalExpansionManifest.size)
+        for (entry in AssetLoader.optionalExpansionManifest) {
+            assertNotNull("Expansion asset '${entry.key}' (${entry.assetPath}) should be loaded", AssetLoader.get(entry.key))
+        }
+
         // Missing key returns null safely without throwing
         assertNull(AssetLoader.get("non_existent_sprite_xyz"))
     }

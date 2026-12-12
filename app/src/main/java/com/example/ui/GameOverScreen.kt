@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -88,240 +89,296 @@ fun GameOverScreen(
                 )
             )
     ) {
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 20.dp, vertical = 16.dp)
-                .widthIn(max = 520.dp)
-                .align(Alignment.Center),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
+                .padding(horizontal = 18.dp, vertical = 14.dp)
+                .widthIn(max = 1040.dp)
+                .align(Alignment.Center)
+        ) {
+            val isLandscape = maxWidth >= maxHeight
+            if (isLandscape) {
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    GameOverSummaryPane(summary, headerColor, victory, onPlayAgain, onReturnMenu, Modifier.weight(1f))
+                    if (reward != null) {
+                        GameOverRewardPane(reward, victory, Modifier.weight(1.1f))
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    GameOverSummaryPane(summary, headerColor, victory, onPlayAgain, onReturnMenu, Modifier.fillMaxWidth(), scrollable = false)
+                    if (reward != null) {
+                        GameOverRewardPane(reward, victory, Modifier.fillMaxWidth(), scrollable = false)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GameOverSummaryPane(
+    summary: MatchSummary,
+    headerColor: Color,
+    victory: Boolean,
+    onPlayAgain: () -> Unit,
+    onReturnMenu: () -> Unit,
+    modifier: Modifier = Modifier,
+    scrollable: Boolean = true
+) {
+    Column(
+        modifier = modifier.then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (summary.isNewRecord) {
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = NeonGold.copy(alpha = 0.18f),
+                border = BorderStroke(1.5.dp, NeonGold)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = NeonGold, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = stringResource(R.string.label_new_record),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = NeonGold,
+                        modifier = Modifier.testTag("new_record_badge")
+                    )
+                }
+            }
+        }
+
+        Text(
+            text = if (victory) "CHIẾN THẮNG PHÓ BẢN!" else stringResource(R.string.label_game_over),
+            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+            color = headerColor,
+            textAlign = TextAlign.Center
+        )
+        Text(
+            text = "${summary.dungeonName} • Độ khó: ${summary.difficulty.displayName}",
+            style = MaterialTheme.typography.labelLarge,
+            color = summary.difficulty.badgeColor
+        )
+
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            color = Color(0xE81C1616),
+            border = BorderStroke(1.5.dp, headerColor.copy(alpha = 0.55f))
         ) {
             Column(
+                modifier = Modifier.padding(14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = formatDurationMmSs(summary.survivalTimeSec),
+                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+                    color = NeonGold,
+                    modifier = Modifier.testTag("gameover_time_text")
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    MiniStat("Yêu ma", "${summary.kills}", Color(0xFFFF6B6B))
+                    MiniStat("Boss hạ", "${summary.bossesDefeated}", NeonGold)
+                    MiniStat("Lv Trận", "Lv.${summary.highestLevel}", NeonCyan)
+                    MiniStat("Cấp Thần", "${summary.evolvedCount}/5", NeonLime)
+                }
+                Text(
+                    text = "Tuyệt kỹ mạnh nhất: ${summary.strongestWeaponLabel}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = GameConfig.weaponTierColor(summary.strongestWeaponLevel)
+                )
+            }
+        }
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(
+                onClick = onPlayAgain,
+                modifier = Modifier
+                    .weight(1.25f)
+                    .height(48.dp)
+                    .testTag("play_again_button"),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = NeonGold, contentColor = Color(0xFF1A0F05))
+            ) {
+                Icon(Icons.Rounded.Replay, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.btn_play_again), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold))
+            }
+
+            OutlinedButton(
+                onClick = onReturnMenu,
                 modifier = Modifier
                     .weight(1f)
-                    .verticalScroll(rememberScrollState()),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .height(48.dp)
+                    .testTag("back_menu_button"),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.2.dp, ArenaBorderGlow),
+                colors = ButtonDefaults.outlinedButtonColors(containerColor = ArenaSurfaceCard.copy(alpha = 0.72f), contentColor = TextPrimary)
             ) {
-                // Header: Victory / Defeat + Dungeon Tag
-                if (summary.isNewRecord) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = NeonGold.copy(alpha = 0.18f),
-                        border = BorderStroke(1.5.dp, NeonGold)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = NeonGold, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                text = stringResource(R.string.label_new_record),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = NeonGold,
-                                modifier = Modifier.testTag("new_record_badge")
-                            )
-                        }
-                    }
+                Icon(Icons.Rounded.Home, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.btn_back_menu), style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+}
+
+@Composable
+private fun GameOverRewardPane(
+    reward: com.example.game.dungeon.RunRewardReport,
+    victory: Boolean,
+    modifier: Modifier = Modifier,
+    scrollable: Boolean = true
+) {
+    Surface(
+        modifier = modifier.then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier),
+        shape = RoundedCornerShape(18.dp),
+        color = Color(0xE818151A),
+        border = BorderStroke(1.4.dp, NeonCyan.copy(alpha = 0.55f))
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = if (victory) "PHẦN THƯỞNG HOÀN THÀNH PHÓ BẢN" else "PHẦN THƯỞNG TIẾN TRÌNH",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                color = NeonGold
+            )
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                RewardChip("Tu Vi Nhận", "+${reward.tuViGained}", NeonLime, Modifier.weight(1f))
+                RewardChip("Linh Thạch", "+${reward.linhThachGained}", NeonCyan, Modifier.weight(1f))
+                if (reward.firstClearTienNgoc > 0) {
+                    RewardChip("Tiên Ngọc", "+${reward.firstClearTienNgoc}", NeonGold, Modifier.weight(0.9f))
                 }
+            }
 
-                Text(
-                    text = if (victory) "CHIẾN THẮNG PHÓ BẢN!" else stringResource(R.string.label_game_over),
-                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
-                    color = headerColor,
-                    textAlign = TextAlign.Center
-                )
-                Text(
-                    text = "${summary.dungeonName} • Độ khó: ${summary.difficulty.displayName}",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = summary.difficulty.badgeColor
-                )
-
-                // Combat Summary Card
+            // Detailed Weighted Tu Vi Breakdown (Section V)
+            reward.tuViBreakdown?.let { tb ->
+                val penaltyPct = (tb.overLevelMultiplier * 100f).toInt()
                 Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    color = Color(0xE81C1616),
-                    border = BorderStroke(1.5.dp, headerColor.copy(alpha = 0.55f))
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xFF1D1829),
+                    border = BorderStroke(1.dp, if (penaltyPct < 100) Color(0xFFFFB703) else NeonLime.copy(alpha = 0.55f))
                 ) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Text(
-                            text = formatDurationMmSs(summary.survivalTimeSec),
-                            style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.ExtraBold),
-                            color = NeonGold,
-                            modifier = Modifier.testTag("gameover_time_text")
+                            text = "CHI TIẾT TU VI (Hệ số cấp phó bản: $penaltyPct%)",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                            color = if (penaltyPct < 100) Color(0xFFFFB703) else NeonLime
                         )
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                            MiniStat("Yêu ma", "${summary.kills}", Color(0xFFFF6B6B))
-                            MiniStat("Boss hạ", "${summary.bossesDefeated}", NeonGold)
-                            MiniStat("Lv Trận", "Lv.${summary.highestLevel}", NeonCyan)
-                            MiniStat("Cấp Thần", "${summary.evolvedCount}/5", NeonLime)
-                        }
                         Text(
-                            text = "Tuyệt kỹ mạnh nhất: ${summary.strongestWeaponLabel}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = GameConfig.weaponTierColor(summary.strongestWeaponLevel)
+                            text = "Quái: +${tb.fromMobs} • Tinh Anh: +${tb.fromElites} • Boss: +${tb.fromBoss} • Hoàn thành: +${tb.fromCompletion} • Thành tích: +${tb.fromPerformance}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = TextSecondary
                         )
-                    }
-                }
-
-                // Detailed Rewards Panel (Account EXP, Linh Thạch, Materials, Dropped Gear, Unlocks)
-                if (reward != null) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(20.dp),
-                        color = Color(0xE818151A),
-                        border = BorderStroke(1.4.dp, NeonCyan.copy(alpha = 0.55f))
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
+                        if (tb.isFirstClear) {
                             Text(
-                                text = if (victory) "PHẦN THƯỞNG HOÀN THÀNH PHÓ BẢN" else "PHẦN THƯỞNG TIẾN TRÌNH",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                text = "★ THƯỞNG LẦN ĐẦU VƯỢT PHÓ BẢN: +${tb.fromFirstClear} Tu Vi, +${reward.firstClearTienNgoc} Tiên Ngọc, +${reward.firstClearLinhDan} Linh Đan, +${reward.firstClearTienTinh} Tiên Tinh!",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
                                 color = NeonGold
                             )
-
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                RewardChip("EXP Tài Khoản", "+${reward.accountExpGained}", NeonLime, Modifier.weight(1f))
-                                RewardChip("Linh Thạch", "+${reward.linhThachGained}", NeonCyan, Modifier.weight(1f))
-                            }
-
-                            if (reward.accountLevelsGained > 0) {
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = NeonGold.copy(alpha = 0.18f),
-                                    border = BorderStroke(1.dp, NeonGold)
-                                ) {
-                                    Text(
-                                        text = "★ LÊN CẤP TÀI KHOẢN! Đạt Lv.${reward.accountLevelAfter} (+${reward.accountLevelsGained})",
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                        color = NeonGold,
-                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)
-                                    )
-                                }
-                            }
-
-                            if (reward.materialsGained.isNotEmpty()) {
-                                Text("Nguyên liệu nhận được:", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
-                                reward.materialsGained.forEach { (mat, qty) ->
-                                    Text("• +$qty ${mat.displayName}", style = MaterialTheme.typography.bodySmall, color = mat.accentColor)
-                                }
-                            }
-
-                            if (reward.droppedEquipment.isNotEmpty()) {
-                                Text("Trang bị rơi:", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
-                                reward.droppedEquipment.forEach { gear ->
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(gear.quality.color.copy(alpha = 0.14f))
-                                            .border(1.3.dp, gear.quality.color, RoundedCornerShape(12.dp))
-                                            .padding(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        CachedAssetImage(
-                                            assetKey = gear.assetKey,
-                                            contentDescription = gear.displayTitle,
-                                            fallbackColor = gear.quality.color,
-                                            fallbackLabel = "TB",
-                                            modifier = Modifier.size(38.dp)
-                                        )
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "${gear.name} (${gear.quality.displayName})",
-                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                                color = gear.quality.color,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = "${gear.slot.displayName} • Đã lưu vào Kho Đồ",
-                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                                color = TextSecondary
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            if (reward.unlockedNextDifficulty != null) {
-                                Text(
-                                    text = "🔓 Mở khóa độ khó mới: ${reward.unlockedNextDifficulty.displayName}!",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = NeonLime
-                                )
-                            }
-                            if (reward.unlockedNextDungeonName != null) {
-                                Text(
-                                    text = "🔓 Mở khóa phó bản mới: ${reward.unlockedNextDungeonName}!",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = NeonGold
-                                )
-                            }
-                            if (reward.newAchievements.isNotEmpty()) {
-                                Text(
-                                    text = "🏆 Thành tích mới: ${reward.newAchievements.joinToString(", ")}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = NeonGold
-                                )
-                            }
+                        }
+                        if (reward.awaitingTribulation) {
+                            Text(
+                                text = "⚡ Đã đạt Đại Viên Mãn! Vào tab [Tu Đạo] để tiến hành nghi thức ĐỘ KIẾP!",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.ExtraBold),
+                                color = NeonGold
+                            )
                         }
                     }
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
-
-            // Action Buttons
-            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(
-                    onClick = onPlayAgain,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(54.dp)
-                        .testTag("play_again_button"),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = NeonGold,
-                        contentColor = Color(0xFF1A0F05)
-                    )
+            if (reward.accountLevelsGained > 0) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = NeonGold.copy(alpha = 0.18f),
+                    border = BorderStroke(1.dp, NeonGold)
                 ) {
-                    Icon(Icons.Rounded.Replay, contentDescription = null, modifier = Modifier.size(22.dp))
-                    Spacer(Modifier.width(8.dp))
                     Text(
-                        text = stringResource(R.string.btn_play_again),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold)
+                        text = "★ LÊN CẤP TÀI KHOẢN! Đạt Lv.${reward.accountLevelAfter} (+${reward.accountLevelsGained})",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                        color = NeonGold,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)
                     )
                 }
+            }
 
-                OutlinedButton(
-                    onClick = onReturnMenu,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("back_menu_button"),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.2.dp, ArenaBorderGlow),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = ArenaSurfaceCard.copy(alpha = 0.72f),
-                        contentColor = TextPrimary
-                    )
-                ) {
-                    Icon(Icons.Rounded.Home, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.btn_back_menu), style = MaterialTheme.typography.labelLarge)
+            if (reward.materialsGained.isNotEmpty()) {
+                Text("Nguyên liệu nhận được:", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                reward.materialsGained.forEach { (mat, qty) ->
+                    Text("• +$qty ${mat.displayName}", style = MaterialTheme.typography.bodySmall, color = mat.accentColor)
                 }
+            }
+
+            if (reward.droppedEquipment.isNotEmpty()) {
+                Text("Trang bị rơi:", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                reward.droppedEquipment.forEach { gear ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(gear.quality.color.copy(alpha = 0.14f))
+                            .border(1.3.dp, gear.quality.color, RoundedCornerShape(12.dp))
+                            .padding(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CachedAssetImage(
+                            assetKey = gear.assetKey,
+                            contentDescription = gear.displayTitle,
+                            fallbackColor = gear.quality.color,
+                            fallbackLabel = "TB",
+                            modifier = Modifier.size(38.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${gear.name} (${gear.quality.displayName})",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = gear.quality.color,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${gear.slot.displayName} • Đã lưu vào Kho Đồ",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = TextSecondary
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (reward.unlockedNextDifficulty != null) {
+                Text("🔓 Mở khóa độ khó mới: ${reward.unlockedNextDifficulty.displayName}!", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = NeonLime)
+            }
+            if (reward.unlockedNextDungeonName != null) {
+                Text("🔓 Mở khóa phó bản mới: ${reward.unlockedNextDungeonName}!", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = NeonGold)
+            }
+            if (reward.newAchievements.isNotEmpty()) {
+                Text("🏆 Thành tích mới: ${reward.newAchievements.joinToString(", ")}", style = MaterialTheme.typography.labelSmall, color = NeonGold)
             }
         }
     }

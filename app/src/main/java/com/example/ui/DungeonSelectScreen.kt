@@ -91,7 +91,7 @@ fun DungeonSelectScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .widthIn(max = 600.dp)
+                .widthIn(max = 1040.dp)
                 .align(Alignment.TopCenter)
         ) {
             // Header

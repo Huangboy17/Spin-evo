@@ -166,6 +166,109 @@ object AssetLoader {
     const val KEY_SKIN_TU_KIM = "skin_tu_kim"
     const val KEY_SKIN_VAN_KIEM = "skin_van_kiem"
 
+    // --- Optional Visual-First Showcase & Cultivation Expansion Assets (43 PNGs in 8 folders) ---
+    // Mounts (5): assets/mounts/
+    const val KEY_MOUNT_1 = "mount_1_sword"
+    const val KEY_MOUNT_2 = "mount_2_lotus"
+    const val KEY_MOUNT_3 = "mount_3_phoenix"
+    const val KEY_MOUNT_4 = "mount_4_qilin"
+    const val KEY_MOUNT_5 = "mount_5_dragon"
+    // Wings & Halos (5): assets/wings/
+    const val KEY_WING_1 = "wing_1_thanh_quang"
+    const val KEY_WING_2 = "wing_2_linh_vu"
+    const val KEY_WING_3 = "wing_3_tu_tieu"
+    const val KEY_WING_4 = "wing_4_kim_phuong"
+    const val KEY_WING_5 = "wing_5_hong_mong"
+    // Spirit Pets (5): assets/pets/
+    const val KEY_PET_1 = "pet_1_fox"
+    const val KEY_PET_2 = "pet_2_crane"
+    const val KEY_PET_3 = "pet_3_phoenix"
+    const val KEY_PET_4 = "pet_4_qilin"
+    const val KEY_PET_5 = "pet_5_dragon"
+    // Supreme Artifacts (5): assets/artifacts/
+    const val KEY_ART_DONG_HOANG = "art_dong_hoang_chung"
+    const val KEY_ART_HIEN_VIEN = "art_hien_vien_dinh"
+    const val KEY_ART_TRU_TIEN = "art_tru_tien_kiem"
+    const val KEY_ART_HON_DON = "art_hon_don_chau"
+    const val KEY_ART_THAI_CUC = "art_thai_cuc_do"
+    // Dharma Forms (4): assets/dharmas/
+    const val KEY_DHARMA_1 = "dharma_1_kiem_tien"
+    const val KEY_DHARMA_2 = "dharma_2_kim_than"
+    const val KEY_DHARMA_3 = "dharma_3_thien_loi"
+    const val KEY_DHARMA_4 = "dharma_4_hong_mong"
+    // Cultivation Items (5): assets/cultivation/
+    const val KEY_ITEM_LINH_DAN = "item_linh_dan"
+    const val KEY_ITEM_TIEN_TINH = "item_tien_tinh"
+    const val KEY_ITEM_LINH_THAO = "item_linh_thao"
+    const val KEY_ITEM_TIEN_LUC = "item_tien_luc"
+    const val KEY_ITEM_GEAR_SHARD = "item_gear_shard"
+    // Showcase Backdrops (6): assets/backdrops/
+    const val KEY_BG_TIEN_SON = "bg_tien_son"
+    const val KEY_BG_VAN_CUNG = "bg_van_cung"
+    const val KEY_BG_CO_TRAN_PHAP = "bg_co_tran_phap"
+    const val KEY_BG_HO_SEN_TRANG = "bg_ho_sen_trang"
+    const val KEY_BG_HONG_MONG = "bg_hong_mong"
+    const val KEY_BG_THIEN_CUNG_KIM = "bg_thien_cung_kim"
+    // 8 Spirit Roots (8): assets/roots/
+    const val KEY_ROOT_KIM = "root_kim"
+    const val KEY_ROOT_MOC = "root_moc"
+    const val KEY_ROOT_THUY = "root_thuy"
+    const val KEY_ROOT_HOA = "root_hoa"
+    const val KEY_ROOT_THO = "root_tho"
+    const val KEY_ROOT_PHONG = "root_phong"
+    const val KEY_ROOT_LOI = "root_loi"
+    const val KEY_ROOT_BANG = "root_bang"
+
+    val optionalExpansionManifest: List<AssetEntry> = listOf(
+        AssetEntry(KEY_MOUNT_1, "assets/mounts/mount_1_sword.png"),
+        AssetEntry(KEY_MOUNT_2, "assets/mounts/mount_2_lotus.png"),
+        AssetEntry(KEY_MOUNT_3, "assets/mounts/mount_3_phoenix.png"),
+        AssetEntry(KEY_MOUNT_4, "assets/mounts/mount_4_qilin.png"),
+        AssetEntry(KEY_MOUNT_5, "assets/mounts/mount_5_dragon.png"),
+        AssetEntry(KEY_WING_1, "assets/wings/wing_1_thanh_quang.png"),
+        AssetEntry(KEY_WING_2, "assets/wings/wing_2_linh_vu.png"),
+        AssetEntry(KEY_WING_3, "assets/wings/wing_3_tu_tieu.png"),
+        AssetEntry(KEY_WING_4, "assets/wings/wing_4_kim_phuong.png"),
+        AssetEntry(KEY_WING_5, "assets/wings/wing_5_hong_mong.png"),
+        AssetEntry(KEY_PET_1, "assets/pets/pet_1_fox.png"),
+        AssetEntry(KEY_PET_2, "assets/pets/pet_2_crane.png"),
+        AssetEntry(KEY_PET_3, "assets/pets/pet_3_phoenix.png"),
+        AssetEntry(KEY_PET_4, "assets/pets/pet_4_qilin.png"),
+        AssetEntry(KEY_PET_5, "assets/pets/pet_5_dragon.png"),
+        AssetEntry(KEY_ART_DONG_HOANG, "assets/artifacts/art_dong_hoang_chung.png"),
+        AssetEntry(KEY_ART_HIEN_VIEN, "assets/artifacts/art_hien_vien_dinh.png"),
+        AssetEntry(KEY_ART_TRU_TIEN, "assets/artifacts/art_tru_tien_kiem.png"),
+        AssetEntry(KEY_ART_HON_DON, "assets/artifacts/art_hon_don_chau.png"),
+        AssetEntry(KEY_ART_THAI_CUC, "assets/artifacts/art_thai_cuc_do.png"),
+        AssetEntry(KEY_DHARMA_1, "assets/dharmas/dharma_1_kiem_tien.png"),
+        AssetEntry(KEY_DHARMA_2, "assets/dharmas/dharma_2_kim_than.png"),
+        AssetEntry(KEY_DHARMA_3, "assets/dharmas/dharma_3_thien_loi.png"),
+        AssetEntry(KEY_DHARMA_4, "assets/dharmas/dharma_4_hong_mong.png"),
+        AssetEntry(KEY_ITEM_LINH_DAN, "assets/cultivation/item_linh_dan.png"),
+        AssetEntry(KEY_ITEM_TIEN_TINH, "assets/cultivation/item_tien_tinh.png"),
+        AssetEntry(KEY_ITEM_LINH_THAO, "assets/cultivation/item_linh_thao.png"),
+        AssetEntry(KEY_ITEM_TIEN_LUC, "assets/cultivation/item_tien_luc.png"),
+        AssetEntry(KEY_ITEM_GEAR_SHARD, "assets/cultivation/item_gear_shard.png"),
+        AssetEntry(KEY_BG_TIEN_SON, "assets/backdrops/bg_tien_son.png"),
+        AssetEntry(KEY_BG_VAN_CUNG, "assets/backdrops/bg_van_cung.png"),
+        AssetEntry(KEY_BG_CO_TRAN_PHAP, "assets/backdrops/bg_co_tran_phap.png"),
+        AssetEntry(KEY_BG_HO_SEN_TRANG, "assets/backdrops/bg_ho_sen_trang.png"),
+        AssetEntry(KEY_BG_HONG_MONG, "assets/backdrops/bg_hong_mong.png"),
+        AssetEntry(KEY_BG_THIEN_CUNG_KIM, "assets/backdrops/bg_thien_cung_kim.png"),
+        AssetEntry(KEY_ROOT_KIM, "assets/roots/root_kim.png"),
+        AssetEntry(KEY_ROOT_MOC, "assets/roots/root_moc.png"),
+        AssetEntry(KEY_ROOT_THUY, "assets/roots/root_thuy.png"),
+        AssetEntry(KEY_ROOT_HOA, "assets/roots/root_hoa.png"),
+        AssetEntry(KEY_ROOT_THO, "assets/roots/root_tho.png"),
+        AssetEntry(KEY_ROOT_PHONG, "assets/roots/root_phong.png"),
+        AssetEntry(KEY_ROOT_LOI, "assets/roots/root_loi.png"),
+        AssetEntry(KEY_ROOT_BANG, "assets/roots/root_bang.png")
+    )
+
+    /** Returns [preferredKey] if loaded in RAM, otherwise cleanly falls back to [fallbackKey]. */
+    fun resolveKeyOrFallback(preferredKey: String, fallbackKey: String): String =
+        if (imageCache.containsKey(preferredKey)) preferredKey else fallbackKey
+
     private val weaponBaseKeys = listOf(
         KEY_WP_SWORD,
         KEY_WP_CHAKRAM,
@@ -307,7 +410,15 @@ object AssetLoader {
             }
 
             manifest.forEachIndexed { index, entry ->
-                _loadState.value = AssetLoadState(
+                // Opportunistically preload any optional Visual-First expansion PNGs dropped into the 8 folders
+            optionalExpansionManifest.forEach { entry ->
+                val decoded = decodeAssetWithExtensionFallback(appContext, entry.assetPath, decodeOptions)
+                if (decoded != null) {
+                    imageCache[entry.key] = decoded.asImageBitmap()
+                }
+            }
+
+            _loadState.value = AssetLoadState(
                     loadedCount = index,
                     totalCount = total,
                     currentAsset = "/${entry.assetPath}",
@@ -321,6 +432,14 @@ object AssetLoader {
                 } else {
                     missing.add("/${entry.assetPath}")
                     warnMissing(entry.key, "/${entry.assetPath}")
+                }
+            }
+
+            // Opportunistically preload any optional Visual-First expansion PNGs dropped into the 8 folders
+            optionalExpansionManifest.forEach { entry ->
+                val decoded = decodeAssetWithExtensionFallback(appContext, entry.assetPath, decodeOptions)
+                if (decoded != null) {
+                    imageCache[entry.key] = decoded.asImageBitmap()
                 }
             }
 

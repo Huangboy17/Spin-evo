@@ -15,6 +15,11 @@ import com.example.game.core.SoundPlayer
 import com.example.game.core.StatsSummaryUi
 import com.example.game.core.UpgradeChoice
 import com.example.game.core.WeaponSlotUi
+import com.example.game.cultivation.DharmaFormId
+import com.example.game.cultivation.MountTier
+import com.example.game.cultivation.SpiritPetTier
+import com.example.game.cultivation.SupremeArtifactId
+import com.example.game.cultivation.WingHaloTier
 import com.example.game.data.CultivationRealmRegistry
 import com.example.game.data.PassiveRegistry
 import com.example.game.data.WeaponId
@@ -61,13 +66,21 @@ class GameEngine(
     val waveManager = WaveAndBossManager(rng)
     val combatSystem = WeaponCombatSystem(rng)
 
-    // Camera & Screen Shake
+    // Camera & Dynamic Landscape Viewport (updated on every canvas render / resize)
     var cameraX: Float = GameConfig.ARENA_WIDTH * 0.5f
     var cameraY: Float = GameConfig.ARENA_HEIGHT * 0.5f
     var cameraZoom: Float = GameConfig.CAMERA_ZOOM_BASE
+    var visibleHalfWorldW: Float = 720f
+    var visibleHalfWorldH: Float = 410f
     var shakeIntensity: Float = 0f
     var shakeOffsetX: Float = 0f
     var shakeOffsetY: Float = 0f
+
+    fun updateViewportBounds(halfWorldW: Float, halfWorldH: Float) {
+        visibleHalfWorldW = halfWorldW.coerceIn(280f, 1300f)
+        visibleHalfWorldH = halfWorldH.coerceIn(280f, 1300f)
+        waveManager.updateViewportBounds(visibleHalfWorldW, visibleHalfWorldH)
+    }
 
     // Match & Active Dungeon State
     var activeDungeon: DungeonConfig = DungeonRegistry.defaultDungeon()
@@ -80,6 +93,8 @@ class GameEngine(
         private set
     var kills: Int = 0
         private set
+    var nonSummonKills: Int = 0
+        private set
     var elitesKilled: Int = 0
         private set
     var runLinhThachPickedUp: Int = 0
@@ -89,6 +104,40 @@ class GameEngine(
     var isPaused: Boolean = false
         private set
     private var matchEndedFired: Boolean = false
+
+    // Active Xianxia Combat Pillars (Chí Bảo, Pháp Tướng Thiên Địa, Linh Sủng, Tọa Kỵ, Tiên Dực)
+    var activeMountTier: MountTier = MountTier.THANH_TRUC_PHI_KIEM
+        private set
+    var activeWingHaloTier: WingHaloTier = WingHaloTier.THANH_QUANG_HOAN
+        private set
+    var activeSpiritPetTier: SpiritPetTier = SpiritPetTier.THANH_HO
+        private set
+    var activeArtifact: SupremeArtifactId = SupremeArtifactId.DONG_HOANG_CHUNG
+        private set
+    var activeDharma: DharmaFormId = DharmaFormId.KIEM_TIEN_PHAP_TUONG
+        private set
+    var artifactCooldownSec: Float = 0f
+        private set
+    var daoVan: Float = 0f
+        private set
+    var dharmaActiveTimer: Float = 0f
+        private set
+    var petX: Float = GameConfig.ARENA_WIDTH * 0.5f + 46f
+        private set
+    var petY: Float = GameConfig.ARENA_HEIGHT * 0.5f - 28f
+        private set
+    private var petOrbitAngle: Float = 0f
+    private var petAttackTimer: Float = 1.2f
+
+    // Per-run Revive System (max 3 additional revives per run; strictly reset each match)
+    var revivesUsed: Int = 0
+        private set
+    val revivesRemaining: Int
+        get() = (GameConfig.MAX_REVIVES_PER_RUN - revivesUsed).coerceAtLeast(0)
+    var isAwaitingReviveDecision: Boolean = false
+        private set
+    var reviveAuraTimer: Float = 0f
+        private set
 
     // Active Overlays & Banners
     var activeChestReward: ChestReward? = null
@@ -106,10 +155,11 @@ class GameEngine(
     var onMatchEnded: ((MatchSummary, Int) -> Unit)? = null
 
     /**
-     * True whenever combat simulation MUST remain completely frozen (Pause, Level-Up, or Chest Modal).
+     * True whenever combat simulation MUST remain completely frozen
+     * (Pause, Level-Up, Chest Modal, or Revive Decision Modal).
      */
     val isSimulationFrozen: Boolean
-        get() = isPaused || levelUpManager.isWaitingForChoice || activeChestReward != null
+        get() = isPaused || levelUpManager.isWaitingForChoice || activeChestReward != null || isAwaitingReviveDecision
 
     fun startNewMatch(
         startingWeapon: WeaponId = WeaponId.THANH_PHONG_KIEM,
@@ -131,11 +181,27 @@ class GameEngine(
 
         elapsedMatchSec = 0f
         kills = 0
+        nonSummonKills = 0
         elitesKilled = 0
         runLinhThachPickedUp = 0
         score = 0
         isPaused = false
         matchEndedFired = false
+        revivesUsed = 0
+        isAwaitingReviveDecision = false
+        reviveAuraTimer = 0f
+        activeMountTier = metaBonuses.mountTier
+        activeWingHaloTier = metaBonuses.wingHaloTier
+        activeSpiritPetTier = metaBonuses.spiritPetTier
+        activeArtifact = metaBonuses.equippedArtifact
+        activeDharma = metaBonuses.equippedDharma
+        artifactCooldownSec = 0f
+        daoVan = 0f
+        dharmaActiveTimer = 0f
+        petOrbitAngle = 0f
+        petAttackTimer = activeSpiritPetTier.attackIntervalSec * 0.6f
+        petX = player.position.x + 48f
+        petY = player.position.y - 26f
         activeChestReward = null
         activeEvolutionBanner = null
         bannerText = "${dungeon.name.uppercase()} • ${difficulty.displayName.uppercase()}"
@@ -306,8 +372,8 @@ class GameEngine(
      * Single fixed-dt simulation step (called at 60 FPS from GameArenaScreen).
      */
     fun step(rawDt: Float) {
-        if (!player.isAlive && !matchEndedFired) {
-            finishMatch()
+        if (!player.isAlive && !isAwaitingReviveDecision && !matchEndedFired) {
+            finishMatch(victory = false)
             return
         }
         // Strict Pause Invariant: never move enemies, tick timers, or attack while frozen!
@@ -315,6 +381,9 @@ class GameEngine(
 
         val dt = rawDt.coerceIn(0.0001f, 0.05f)
         elapsedMatchSec += dt
+        if (reviveAuraTimer > 0f) {
+            reviveAuraTimer = (reviveAuraTimer - dt).coerceAtLeast(0f)
+        }
 
         // Banners & Evolution Celebration Timer
         if (bannerTimer > 0f) {
@@ -328,6 +397,9 @@ class GameEngine(
 
         // 1. Player Movement (Free Virtual Joystick) + HP Regen
         updatePlayer(dt)
+
+        // 1.5 Active Xianxia Pillars (Chí Bảo cooldown, Pháp Tướng 8s timer, Linh Sủng auto-attack)
+        updateXianxiaCombatPillars(dt)
 
         // 2. Auto-Attack Weapons, Projectiles & Hazards
         combatSystem.update(
@@ -360,14 +432,16 @@ class GameEngine(
         updateVisualEffects(dt)
         updateCamera(dt)
 
-        if (!player.isAlive && !matchEndedFired) {
-            finishMatch()
+        if (!player.isAlive && !isAwaitingReviveDecision && !matchEndedFired) {
+            finishMatch(victory = false)
         }
     }
 
     private fun updatePlayer(dt: Float) {
         if (player.invulnTimer > 0f) player.invulnTimer = (player.invulnTimer - dt).coerceAtLeast(0f)
         if (player.hitFlashTimer > 0f) player.hitFlashTimer = (player.hitFlashTimer - dt).coerceAtLeast(0f)
+        if (player.slowTimer > 0f) player.slowTimer = (player.slowTimer - dt).coerceAtLeast(0f)
+        if (player.slowImmunityTimer > 0f) player.slowImmunityTimer = (player.slowImmunityTimer - dt).coerceAtLeast(0f)
         if (player.levelUpGlowTimer > 0f) player.levelUpGlowTimer = (player.levelUpGlowTimer - dt).coerceAtLeast(0f)
         if (player.expressionTimer > 0f) {
             player.expressionTimer -= dt
@@ -381,7 +455,8 @@ class GameEngine(
 
         val inputLen = hypot(joyX, joyY)
         if (inputLen > 0.05f) {
-            val speed = stats.finalMoveSpeed()
+            val slowMult = if (player.slowTimer > 0f) 0.75f else 1.0f
+            val speed = stats.finalMoveSpeed() * slowMult
             player.velocity.x = joyX * speed
             player.velocity.y = joyY * speed
             player.position.x = (player.position.x + player.velocity.x * dt)
@@ -415,8 +490,274 @@ class GameEngine(
         )
         if (stats.currentHp <= 0f) {
             player.isAlive = false
+            releaseJoystick()
             sound.play(SoundEffect.GAME_OVER)
-            finishMatch()
+            if (revivesRemaining > 0) {
+                // Pause simulation and offer Xianxia Revive modal (max 3 revives per run)
+                isAwaitingReviveDecision = true
+            } else {
+                // All 3 revives exhausted -> end run immediately
+                finishMatch(victory = false)
+            }
+        }
+    }
+
+    /**
+     * Executes a validated Revive (called only after Ad reward confirmed OR Linh Thạch verified).
+     * Restores exactly 50% Max HP, grants 2.0s invulnerability + Tụ Linh Trận Pháp VFX,
+     * pushes nearby enemies back and clears overlapping projectiles/danger zones,
+     * while preserving all in-run EXP, Level, Weapons, Passives, and Dungeon progress.
+     */
+    fun executeRevive(): Boolean {
+        if (!isAwaitingReviveDecision || matchEndedFired) return false
+        if (revivesUsed >= GameConfig.MAX_REVIVES_PER_RUN) {
+            declineReviveAndFinish()
+            return false
+        }
+        revivesUsed++
+        isAwaitingReviveDecision = false
+
+        val restoredHp = stats.restoreHpFraction(GameConfig.REVIVE_HP_RESTORE_RATIO)
+        player.isAlive = true
+        player.invulnTimer = GameConfig.REVIVE_INVULN_SEC
+        player.slowTimer = 0f
+        player.hitFlashTimer = 0f
+        player.levelUpGlowTimer = 1.6f
+        player.expression = PlayerExpression.HAPPY
+        player.expressionTimer = 1.2f
+        reviveAuraTimer = GameConfig.REVIVE_INVULN_SEC
+
+        // Push nearby enemies back & clear overlapping enemy bullets/danger zones to prevent instant re-death
+        val px = player.position.x
+        val py = player.position.y
+        for (e in pools.enemies) {
+            if (!e.active) continue
+            val dx = e.x - px
+            val dy = e.y - py
+            val dist = hypot(dx, dy).coerceAtLeast(1f)
+            if (dist < 240f) {
+                val force = if (e.tier == EnemyTier.BOSS) 240f else 480f
+                e.knockbackVx += (dx / dist) * force
+                e.knockbackVy += (dy / dist) * force
+            }
+        }
+        for (ep in pools.enemyProjectiles) {
+            if (!ep.active) continue
+            if (hypot(ep.x - px, ep.y - py) < 220f) ep.active = false
+        }
+        for (dz in pools.dangerZones) {
+            if (!dz.active) continue
+            if (hypot(dz.x - px, dz.y - py) < 200f) dz.active = false
+        }
+
+        // Tụ Linh Trận Pháp revive VFX
+        sound.play(SoundEffect.LEVEL_UP)
+        shakeIntensity = maxOf(shakeIntensity, 10f)
+        pools.spawnShockwave(px, py, 240f, Color(0xFFFFD700), duration = 0.55f, strokeWidth = 8.5f)
+        pools.spawnShockwave(px, py, 190f, Color(0xFF00F0FF), duration = 0.45f, strokeWidth = 6f)
+        for (i in 0 until 20) {
+            val a = i * (2f * PI.toFloat() / 20f)
+            val spd = 120f + rng.nextFloat() * 140f
+            val col = if (i % 2 == 0) Color(0xFFFFD700) else Color(0xFF38BDF8)
+            pools.spawnParticle(px, py, cos(a) * spd, sin(a) * spd, 5.2f, col, 0.50f)
+        }
+        pools.spawnFloatingText(px, py - 42f, "HỒI SINH +${restoredHp.roundToInt()} HP", Color(0xFFFFD700), scale = 1.25f)
+        showBanner("TỤ LINH HỒI SINH! CÒN $revivesRemaining LƯỢT", 2.4f)
+        return true
+    }
+
+    /**
+     * Player declines revive (or revives exhausted) -> cleanly ends the match and settles rewards.
+     */
+    fun declineReviveAndFinish() {
+        isAwaitingReviveDecision = false
+        player.isAlive = false
+        finishMatch(victory = false)
+    }
+
+    /** Test helper to trigger player damage through the exact combat pipeline. */
+    internal fun applyPlayerDamageForTest(rawDamage: Float) {
+        val actual = stats.applyDamage(rawDamage)
+        handlePlayerDamaged(actual)
+    }
+
+    /** Test helper to charge Đạo Vận gauge cleanly. */
+    internal fun setDaoVanForTest(value: Float) {
+        daoVan = value.coerceIn(0f, DharmaFormId.MAX_DAO_VAN)
+    }
+
+    /**
+     * Activates the equipped Tiên Thiên Chí Bảo active skill (34-42s cooldown).
+     */
+    fun activateSupremeArtifact(): Boolean {
+        if (!player.isAlive || isSimulationFrozen || artifactCooldownSec > 0f) return false
+        val art = activeArtifact
+        artifactCooldownSec = art.cooldownSec
+        val px = player.position.x
+        val py = player.position.y
+        sound.play(SoundEffect.WEAPON_EVOLVE)
+        shakeIntensity = maxOf(shakeIntensity, 10f)
+        pools.spawnShockwave(px, py, 340f, art.color, duration = 0.55f, strokeWidth = 8f)
+
+        when (art) {
+            SupremeArtifactId.DONG_HOANG_CHUNG -> {
+                val baseDmg = stats.finalDamage(58f + levelUpManager.level * 5f)
+                for (e in pools.enemies) {
+                    if (!e.active) continue
+                    val d = hypot(e.x - px, e.y - py)
+                    if (d <= 360f + e.radius) {
+                        e.stunTimer = maxOf(e.stunTimer, if (e.tier == EnemyTier.BOSS) 1.0f else 2.4f)
+                        e.hp -= baseDmg
+                        e.hitFlashTimer = 0.16f
+                        if (e.hp <= 0f) handleEnemyKilled(e)
+                    }
+                }
+            }
+            SupremeArtifactId.HIEN_VIEN_DINH -> {
+                val healed = stats.healPercent(0.35f)
+                pools.spawnFloatingText(px, py - 44f, "+${healed.roundToInt()} HP", Color(0xFF4ADE80), scale = 1.25f)
+                for (ep in pools.enemyProjectiles) {
+                    if (ep.active && hypot(ep.x - px, ep.y - py) <= 380f) ep.active = false
+                }
+                val fireDmg = stats.finalDamage(46f + levelUpManager.level * 4f)
+                for (e in pools.enemies) {
+                    if (e.active && hypot(e.x - px, e.y - py) <= 300f + e.radius) {
+                        e.hp -= fireDmg
+                        e.hitFlashTimer = 0.14f
+                        if (e.hp <= 0f) handleEnemyKilled(e)
+                    }
+                }
+            }
+            SupremeArtifactId.TRU_TIEN_KIEM_TRAN -> {
+                val swordDmg = stats.finalDamage(72f + levelUpManager.level * 6f)
+                val targets = pools.enemies.filter { it.active && hypot(it.x - px, it.y - py) <= 440f }.take(12)
+                for (t in targets) {
+                    t.hp -= swordDmg
+                    t.hitFlashTimer = 0.16f
+                    pools.spawnShockwave(t.x, t.y, 70f, art.color, duration = 0.30f, strokeWidth = 5f)
+                    if (t.hp <= 0f) handleEnemyKilled(t)
+                }
+            }
+            SupremeArtifactId.HON_DON_CHAU -> {
+                for (g in pools.expGems) {
+                    if (g.active) g.magnetized = true
+                }
+                val chaosDmg = stats.finalDamage(64f + levelUpManager.level * 5f)
+                for (e in pools.enemies) {
+                    if (e.active && hypot(e.x - px, e.y - py) <= 350f + e.radius) {
+                        e.hp -= chaosDmg
+                        e.hitFlashTimer = 0.15f
+                        if (e.hp <= 0f) handleEnemyKilled(e)
+                    }
+                }
+            }
+            SupremeArtifactId.THAI_CUC_DO -> {
+                player.invulnTimer = maxOf(player.invulnTimer, 2.5f)
+                for (ep in pools.enemyProjectiles) {
+                    if (ep.active) ep.active = false
+                }
+                for (e in pools.enemies) {
+                    if (e.active) {
+                        e.slowTimer = maxOf(e.slowTimer, 4.0f)
+                        e.slowFactor = 0.50f
+                    }
+                }
+            }
+        }
+        for (i in 0 until 18) {
+            val a = i * (2f * PI.toFloat() / 18f)
+            val spd = 140f + rng.nextFloat() * 140f
+            pools.spawnParticle(px, py, cos(a) * spd, sin(a) * spd, 5.2f, art.color, 0.45f)
+        }
+        showBanner("CHÍ BẢO: ${art.displayName.uppercase()}!", 2.0f)
+        return true
+    }
+
+    /**
+     * Activates Pháp Tướng Thiên Địa when Đạo Vận reaches 100%:
+     * 8.0s transformation -> x3 Damage, x1.5 Area, Invulnerable!
+     */
+    fun activateDharmaForm(): Boolean {
+        if (!player.isAlive || isSimulationFrozen || stats.dharmaActive) return false
+        if (daoVan < DharmaFormId.MAX_DAO_VAN) return false
+        daoVan = 0f
+        dharmaActiveTimer = DharmaFormId.DURATION_SEC
+        stats.dharmaActive = true
+        player.invulnTimer = maxOf(player.invulnTimer, DharmaFormId.DURATION_SEC)
+        player.levelUpGlowTimer = 2.0f
+        shakeIntensity = maxOf(shakeIntensity, 12f)
+        sound.play(SoundEffect.WEAPON_EVOLVE)
+
+        val px = player.position.x
+        val py = player.position.y
+        pools.spawnShockwave(px, py, 300f, activeDharma.color, duration = 0.58f, strokeWidth = 9f)
+        pools.spawnShockwave(px, py, 220f, Color(0xFFFFD700), duration = 0.45f, strokeWidth = 6f)
+        for (i in 0 until 24) {
+            val a = i * (2f * PI.toFloat() / 24f)
+            val spd = 160f + rng.nextFloat() * 160f
+            pools.spawnParticle(px, py, cos(a) * spd, sin(a) * spd, 6f, activeDharma.color, 0.55f)
+        }
+        showBanner("PHÁP TƯỚNG THIÊN ĐỊA: ${activeDharma.displayName.uppercase()} (8s)!", 2.4f)
+        return true
+    }
+
+    private fun updateXianxiaCombatPillars(dt: Float) {
+        if (artifactCooldownSec > 0f) {
+            artifactCooldownSec = (artifactCooldownSec - dt).coerceAtLeast(0f)
+        }
+        if (dharmaActiveTimer > 0f) {
+            dharmaActiveTimer = (dharmaActiveTimer - dt).coerceAtLeast(0f)
+            if (dharmaActiveTimer <= 0f) {
+                stats.dharmaActive = false
+                player.invulnTimer = maxOf(player.invulnTimer, 0.5f)
+            }
+        }
+
+        // Linh Sủng (Spirit Pet) smooth orbit beside Hero + periodic auto spirit bolt
+        petOrbitAngle = (petOrbitAngle + dt * 2.1f) % (2f * PI.toFloat())
+        val targetPetX = player.position.x + cos(petOrbitAngle) * 52f
+        val targetPetY = player.position.y + sin(petOrbitAngle) * 34f - 14f
+        petX += (targetPetX - petX) * (dt * 7f).coerceIn(0f, 1f)
+        petY += (targetPetY - petY) * (dt * 7f).coerceIn(0f, 1f)
+
+        petAttackTimer -= dt
+        if (petAttackTimer <= 0f) {
+            petAttackTimer = activeSpiritPetTier.attackIntervalSec
+            var nearest: EnemyEntity? = null
+            var bestSq = 460f * 460f
+            for (e in pools.enemies) {
+                if (!e.active) continue
+                val dx = e.x - petX
+                val dy = e.y - petY
+                val d2 = dx * dx + dy * dy
+                if (d2 < bestSq) {
+                    bestSq = d2
+                    nearest = e
+                }
+            }
+            if (nearest != null) {
+                val p = pools.acquireProjectile()
+                if (p != null) {
+                    val ang = atan2(nearest.y - petY, nearest.x - petX)
+                    val spd = stats.finalProjectileSpeed(520f)
+                    p.reset(
+                        kind = com.example.game.systems.ProjectileKind.FROST_NEEDLE,
+                        weaponId = WeaponId.BANG_PHACH_CHAM,
+                        evolved = activeSpiritPetTier.tier >= 4,
+                        x = petX,
+                        y = petY,
+                        vx = cos(ang) * spd,
+                        vy = sin(ang) * spd,
+                        radius = 12f,
+                        damage = activeSpiritPetTier.boltDamageBase + levelUpManager.level * 1.6f,
+                        pierce = if (activeSpiritPetTier.tier >= 3) 2 else 1,
+                        maxLife = 1.25f,
+                        color = activeSpiritPetTier.color,
+                        homingStrength = 3.2f,
+                        weaponLevel = activeSpiritPetTier.tier
+                    )
+                }
+            }
         }
     }
 
@@ -424,6 +765,19 @@ class GameEngine(
         if (!enemy.active) return
         enemy.active = false
         kills++
+        // Anti-exploit (Section V.5): Summoned minions NEVER count toward permanent Tu Vi mob kills!
+        if (enemy.summonerOwnerId == 0) {
+            nonSummonKills++
+        }
+        // Charge Pháp Tướng Thiên Địa Đạo Vận gauge (only while not currently transformed)
+        if (!stats.dharmaActive) {
+            val gain = when (enemy.tier) {
+                EnemyTier.NORMAL -> if (enemy.summonerOwnerId == 0) 2.6f else 0.8f
+                EnemyTier.ELITE -> 14f
+                EnemyTier.BOSS -> 30f
+            }
+            daoVan = (daoVan + gain).coerceAtMost(DharmaFormId.MAX_DAO_VAN)
+        }
         score += when (enemy.tier) {
             EnemyTier.NORMAL -> 10
             EnemyTier.ELITE -> 100
@@ -434,14 +788,14 @@ class GameEngine(
         pools.spawnExpGem(enemy.x, enemy.y, enemy.expValue)
         waveManager.onEnemyDiedSpecial(enemy, pools)
 
-        // Support item & Linh Thạch drops
+        // Support item & Linh Thạch drops (reduced free HP potion rate for meaningful survival pressure)
         if (enemy.tier == EnemyTier.NORMAL) {
             val roll = rng.nextFloat()
-            if (roll < 0.022f) {
+            if (roll < 0.011f) {
                 pools.spawnSupportItem(enemy.x + 14f, enemy.y - 8f, SupportItemKind.POTION_HP)
-            } else if (roll < 0.032f) {
+            } else if (roll < 0.021f) {
                 pools.spawnSupportItem(enemy.x - 14f, enemy.y + 8f, SupportItemKind.MAGNET)
-            } else if (roll < 0.055f) {
+            } else if (roll < 0.046f) {
                 pools.spawnSupportItem(enemy.x, enemy.y + 14f, SupportItemKind.LINH_THACH_DROP)
             }
         }
@@ -453,7 +807,7 @@ class GameEngine(
                 pools.spawnChest(enemy.x, enemy.y, fromBossOrElite = true)
             }
             pools.spawnSupportItem(enemy.x - 24f, enemy.y + 14f, SupportItemKind.LINH_THACH_DROP)
-            if (rng.nextFloat() < 0.45f) {
+            if (rng.nextFloat() < 0.28f) {
                 val kind = if (rng.nextBoolean()) SupportItemKind.POTION_HP else SupportItemKind.MAGNET
                 pools.spawnSupportItem(enemy.x + 34f, enemy.y + 12f, kind)
             }
@@ -536,7 +890,7 @@ class GameEngine(
                 sound.play(SoundEffect.POWERUP_PICKUP)
                 when (si.kind) {
                     SupportItemKind.POTION_HP -> {
-                        val healAmount = (stats.maxHp * 0.30f).coerceAtLeast(30f)
+                        val healAmount = (stats.maxHp * 0.22f).coerceAtLeast(22f)
                         stats.heal(healAmount)
                         pools.spawnShockwave(player.position.x, player.position.y, 110f, Color(0xFF22C55E), duration = 0.34f, strokeWidth = 5f)
                         pools.spawnFloatingText(
@@ -666,7 +1020,9 @@ class GameEngine(
             difficulty = activeDifficulty,
             elitesKilled = elitesKilled,
             bossesDefeated = waveManager.bossesDefeated,
-            bonusLinhThachPickedUp = runLinhThachPickedUp
+            bonusLinhThachPickedUp = runLinhThachPickedUp,
+            nonSummonKills = nonSummonKills,
+            revivesUsedInRun = revivesUsed
         )
         onMatchEnded?.invoke(summary, waveManager.bossesDefeated)
     }
@@ -742,7 +1098,17 @@ class GameEngine(
             stageNumber = waveManager.currentStage,
             stageLabel = DungeonManager.stageLabel(waveManager.currentStage),
             bossCountdownSec = waveManager.bossCountdownSec(elapsedMatchSec),
-            runLinhThachEarned = runLinhThachPickedUp
+            runLinhThachEarned = runLinhThachPickedUp,
+            awaitingRevive = isAwaitingReviveDecision,
+            revivesUsed = revivesUsed,
+            revivesRemaining = revivesRemaining,
+            nextReviveCostLinhThach = GameConfig.reviveCostLinhThach(revivesUsed),
+            artifactId = activeArtifact,
+            artifactCooldownSec = artifactCooldownSec,
+            artifactMaxCooldownSec = activeArtifact.cooldownSec,
+            dharmaId = activeDharma,
+            daoVanProgress = daoVan,
+            dharmaActiveRemainingSec = dharmaActiveTimer
         )
     }
 }

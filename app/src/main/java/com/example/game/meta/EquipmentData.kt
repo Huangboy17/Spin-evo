@@ -75,6 +75,8 @@ enum class ItemQuality(
         sellLinhThach = 850
     );
 
+    fun next(): ItemQuality? = entries.firstOrNull { it.rank == rank + 1 }
+
     companion object {
         fun fromNameOrDefault(raw: String?): ItemQuality =
             entries.firstOrNull { it.name == raw } ?: COMMON

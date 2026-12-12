@@ -1,5 +1,6 @@
 package com.example.game.dungeon
 
+import com.example.game.cultivation.TuViBreakdown
 import com.example.game.meta.EquipmentCatalog
 import com.example.game.meta.EquipmentInstance
 import com.example.game.meta.ItemQuality
@@ -38,7 +39,15 @@ data class RunRewardReport(
     val accountLevelsGained: Int = 0,
     val accountLevelAfter: Int = 1,
     val unlockedMilestones: List<String> = emptyList(),
-    val newAchievements: List<String> = emptyList()
+    val newAchievements: List<String> = emptyList(),
+    // --- Permanent Xianxia Tu Vi & First-Clear Settlement ---
+    val tuViBreakdown: TuViBreakdown? = null,
+    val tuViGained: Int = 0,
+    val tuViLevelAfter: Int = 1,
+    val awaitingTribulation: Boolean = false,
+    val firstClearTienNgoc: Int = 0,
+    val firstClearLinhDan: Int = 0,
+    val firstClearTienTinh: Int = 0
 )
 
 /**

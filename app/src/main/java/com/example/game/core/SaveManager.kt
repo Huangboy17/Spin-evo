@@ -1,5 +1,12 @@
 package com.example.game.core
 
+import com.example.game.cultivation.DharmaFormId
+import com.example.game.cultivation.DungeonTuViPolicy
+import com.example.game.cultivation.SpiritRootId
+import com.example.game.cultivation.SupremeArtifactId
+import com.example.game.cultivation.TienLucManager
+import com.example.game.cultivation.TuViManager
+import com.example.game.cultivation.TuViProgressionConfig
 import com.example.game.data.WeaponId
 import com.example.game.dungeon.DungeonDifficulty
 import com.example.game.dungeon.DungeonProgressRecord
@@ -29,7 +36,7 @@ class SaveManager(private val saveDir: File) {
     companion object {
         private const val SAVE_FILE_NAME = "spin_evo_save.json"
         private const val TMP_FILE_NAME = "spin_evo_save.tmp"
-        const val SCHEMA_VERSION = 3
+        const val SCHEMA_VERSION = 4
         private const val MAX_CLAIMED_RUN_IDS = 32
     }
 
@@ -129,12 +136,50 @@ class SaveManager(private val saveDir: File) {
             AchievementDef.all.firstOrNull { it.id == id }?.title
         }
 
-        // Account EXP & Level-Up
+        // Account EXP & Level-Up (legacy compatibility)
         val lvOutcome = AccountProgressionManager.applyAccountExp(
             currentLevel = current.accountLevel,
             currentExp = current.accountExp,
             gainedExp = rawRewards.accountExpGained
         )
+
+        // Permanent Xianxia Tu Vi Calculation (weighted 8%/8%/18%/60%/6% + Over-Level Penalty + First Clear!)
+        val meaningfulParticipation = summary.victory || summary.survivalTimeSec >= 12f || summary.nonSummonKills >= 5
+        val alreadyFirstCleared = dungeon.id in current.firstClearDungeonIds ||
+            ((current.dungeonRecords[dungeon.id]?.highestClearedDifficultyOrder ?: -1) >= 0)
+        val tuViBreakdown = if (meaningfulParticipation) {
+            DungeonTuViPolicy.calculateTuViRewards(
+                dungeonId = dungeon.id,
+                difficulty = summary.difficulty,
+                playerTuViLevel = current.tuViLevel,
+                victory = summary.victory,
+                nonSummonKills = summary.nonSummonKills,
+                elitesKilled = summary.elitesKilled,
+                bossesDefeated = summary.bossesDefeated,
+                revivesUsed = summary.revivesUsedInRun,
+                evolvedCount = summary.evolvedCount,
+                alreadyFirstCleared = alreadyFirstCleared
+            )
+        } else {
+            null
+        }
+        val tuViGained = tuViBreakdown?.totalTuVi ?: 0
+        val tuViOutcome = TuViManager.applyTuViGain(
+            currentTuViLevel = current.tuViLevel,
+            currentTuViExp = current.tuViExp,
+            gainedTuVi = tuViGained
+        )
+
+        // One-time First-Clear & Cultivation material drops
+        val spec = DungeonTuViPolicy.specFor(dungeon.id)
+        val isFirstClear = tuViBreakdown?.isFirstClear == true
+        val firstClearJade = if (isFirstClear) spec.firstClearTienNgoc else 0
+        val firstClearPills = if (isFirstClear) spec.firstClearLinhDan else 0
+        val firstClearCrystals = if (isFirstClear) spec.firstClearTienTinh else 0
+        val runLinhThao = if (summary.victory) (3 + summary.difficulty.order * 2) else if (meaningfulParticipation) 1 else 0
+        val runLinhDan = if (summary.victory) (1 + summary.difficulty.order / 2) else 0
+        val runTienTinh = if (summary.victory && summary.difficulty.order >= 1) 1 else 0
+        val newFirstClears = if (isFirstClear) current.firstClearDungeonIds + dungeon.id else current.firstClearDungeonIds
 
         // Materials & Inventory drops
         val newMaterials = current.materials.toMutableMap()
@@ -175,13 +220,20 @@ class SaveManager(private val saveDir: File) {
         records[dungeon.id] = updatedRec
 
         val finalReport = rawRewards.copy(
-            linhThachGained = rawRewards.linhThachGained + lvOutcome.milestoneLinhThachBonus,
+            linhThachGained = rawRewards.linhThachGained + lvOutcome.milestoneLinhThachBonus + tuViOutcome.bonusLinhThach,
             unlockedNextDifficulty = unlockedNextDiff,
             unlockedNextDungeonName = unlockedNextDungeonName,
             accountLevelsGained = lvOutcome.levelsGained,
             accountLevelAfter = lvOutcome.newLevel,
             unlockedMilestones = lvOutcome.unlockedTitles,
-            newAchievements = newlyUnlockedAch
+            newAchievements = newlyUnlockedAch,
+            tuViBreakdown = tuViBreakdown,
+            tuViGained = tuViGained,
+            tuViLevelAfter = tuViOutcome.newTuViLevel,
+            awaitingTribulation = tuViOutcome.awaitingTribulation,
+            firstClearTienNgoc = firstClearJade,
+            firstClearLinhDan = firstClearPills,
+            firstClearTienTinh = firstClearCrystals
         )
 
         val newClaimedRuns = if (summary.runId.isNotBlank()) {
@@ -203,11 +255,19 @@ class SaveManager(private val saveDir: File) {
             accountLevel = lvOutcome.newLevel,
             accountExp = lvOutcome.newExp,
             linhThach = (current.linhThach + finalReport.linhThachGained).coerceAtLeast(0),
+            tienNgoc = (current.tienNgoc + firstClearJade).coerceAtLeast(0),
+            earnedTienNgocTotal = current.earnedTienNgocTotal + firstClearJade,
             bossesDefeatedTotal = newTotalBosses,
             materials = newMaterials,
             inventory = newInventory,
             dungeonRecords = records,
-            claimedRunIds = newClaimedRuns
+            claimedRunIds = newClaimedRuns,
+            tuViLevel = tuViOutcome.newTuViLevel,
+            tuViExp = tuViOutcome.newTuViExp,
+            linhDan = current.linhDan + firstClearPills + runLinhDan,
+            tienTinh = current.tienTinh + firstClearCrystals + runTienTinh,
+            linhThao = current.linhThao + runLinhThao,
+            firstClearDungeonIds = newFirstClears
         )
         save(updated)
         return Triple(updated, isNewRecord, finalReport)
@@ -226,6 +286,10 @@ class SaveManager(private val saveDir: File) {
         sb.append("  \"highestWeaponLevel\": ${p.highestWeaponLevel},\n")
         sb.append("  \"highestWeaponLabel\": \"${esc(p.highestWeaponLabel)}\",\n")
         sb.append("  \"soundEnabled\": ${p.soundEnabled},\n")
+        sb.append("  \"bgmVolume\": ${p.bgmVolume},\n")
+        sb.append("  \"sfxVolume\": ${p.sfxVolume},\n")
+        sb.append("  \"weaponVfxAlpha\": ${p.weaponVfxAlpha},\n")
+        sb.append("  \"orientationMode\": \"${p.orientationMode.name}\",\n")
         sb.append("  \"unlockedAchievements\": [${p.unlockedAchievements.joinToString(",") { "\"${esc(it)}\"" }}],\n")
 
         // Schema v3 meta fields
@@ -292,7 +356,30 @@ class SaveManager(private val saveDir: File) {
                 "\"amount\":${tx.amount}," +
                 "\"summary\":\"${esc(tx.summary)}\"}"
         })
-        sb.append("]\n")
+        sb.append("],\n")
+
+        // Schema v4 Pure Xianxia Cultivation fields
+        sb.append("  \"tuViLevel\": ${p.tuViLevel},\n")
+        sb.append("  \"tuViExp\": ${p.tuViExp},\n")
+        sb.append("  \"tribulationPity\": ${p.tribulationPity},\n")
+        sb.append("  \"tienLuc\": ${p.tienLuc},\n")
+        sb.append("  \"lastTienLucRegenMs\": ${p.lastTienLucRegenMs},\n")
+        sb.append("  \"lastDailyTienLucDay\": ${p.lastDailyTienLucDay},\n")
+        sb.append("  \"linhDan\": ${p.linhDan},\n")
+        sb.append("  \"tienTinh\": ${p.tienTinh},\n")
+        sb.append("  \"linhThao\": ${p.linhThao},\n")
+        sb.append("  \"gearShards\": ${p.gearShards},\n")
+        sb.append("  \"mountTier\": ${p.mountTier},\n")
+        sb.append("  \"wingHaloTier\": ${p.wingHaloTier},\n")
+        sb.append("  \"spiritPetTier\": ${p.spiritPetTier},\n")
+        sb.append("  \"equippedArtifact\": \"${p.equippedArtifact.name}\",\n")
+        sb.append("  \"equippedDharma\": \"${p.equippedDharma.name}\",\n")
+        sb.append("  \"spiritRoots\": {")
+        sb.append(p.spiritRoots.entries.joinToString(",") { "\"${it.key.name}\":${it.value}" })
+        sb.append("},\n")
+        sb.append("  \"firstClearDungeonIds\": [${p.firstClearDungeonIds.joinToString(",") { "\"${esc(it)}\"" }}],\n")
+        sb.append("  \"lastAfkClaimMs\": ${p.lastAfkClaimMs},\n")
+        sb.append("  \"highestObservedTimeMs\": ${p.highestObservedTimeMs}\n")
         sb.append("}\n")
         return sb.toString()
     }
@@ -321,6 +408,10 @@ object SaveMigrationManager {
         val highestWeaponLabel = (root["highestWeaponLabel"] as? String)?.ifBlank { "Thanh Phong Kiếm Lv1" }
             ?: "Thanh Phong Kiếm Lv1"
         val soundEnabled = (root["soundEnabled"] as? Boolean) ?: true
+        val bgmVolume = (root["bgmVolume"] as? Number)?.toFloat()?.coerceIn(0f, 1f) ?: 0.65f
+        val sfxVolume = (root["sfxVolume"] as? Number)?.toFloat()?.coerceIn(0f, 1f) ?: 0.85f
+        val weaponVfxAlpha = (root["weaponVfxAlpha"] as? Number)?.toFloat()?.coerceIn(0.20f, 1f) ?: 1.0f
+        val orientationMode = ScreenOrientationMode.fromNameOrDefault(root["orientationMode"] as? String)
         val achievements = ((root["unlockedAchievements"] as? List<*>) ?: emptyList<Any>())
             .mapNotNull { it as? String }
             .filter { it.isNotBlank() }
@@ -461,6 +552,47 @@ object SaveMigrationManager {
             inventory.first { it.slot == EquipmentSlot.WEAPON }.uid
         }
 
+        // Schema v4 fields (with seamless v3 -> v4 migration defaults)
+        val tuViLevel = (root["tuViLevel"] as? Number)?.toInt()
+            ?.coerceIn(1, TuViProgressionConfig.MAX_TUVI_LEVEL)
+            ?: accountLevel.coerceIn(1, TuViProgressionConfig.MAX_TUVI_LEVEL)
+        val tuViExp = (root["tuViExp"] as? Number)?.toInt()?.coerceAtLeast(0) ?: 0
+        val tribulationPity = (root["tribulationPity"] as? Number)?.toInt()?.coerceAtLeast(0) ?: 0
+        val tienLuc = (root["tienLuc"] as? Number)?.toInt()?.coerceAtLeast(0)
+            ?: TienLucManager.maxTienLucForTuVi(tuViLevel)
+        val lastTienLucRegenMs = (root["lastTienLucRegenMs"] as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L
+        val lastDailyTienLucDay = (root["lastDailyTienLucDay"] as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L
+        val linhDan = (root["linhDan"] as? Number)?.toInt()?.coerceAtLeast(0) ?: 3
+        val tienTinh = (root["tienTinh"] as? Number)?.toInt()?.coerceAtLeast(0) ?: 2
+        val linhThao = (root["linhThao"] as? Number)?.toInt()?.coerceAtLeast(0) ?: 12
+        val gearShards = (root["gearShards"] as? Number)?.toInt()?.coerceAtLeast(0) ?: 0
+        val mountTier = (root["mountTier"] as? Number)?.toInt()?.coerceIn(1, 5) ?: 1
+        val wingHaloTier = (root["wingHaloTier"] as? Number)?.toInt()?.coerceIn(1, 5) ?: 1
+        val spiritPetTier = (root["spiritPetTier"] as? Number)?.toInt()?.coerceIn(1, 5) ?: 1
+        val equippedArtifact = SupremeArtifactId.fromNameOrDefault(root["equippedArtifact"] as? String)
+        val equippedDharma = DharmaFormId.fromNameOrDefault(root["equippedDharma"] as? String)
+
+        val spiritRoots = linkedMapOf<SpiritRootId, Int>()
+        val rawRoots = root["spiritRoots"] as? Map<String, Any?>
+        rawRoots?.forEach { (k, v) ->
+            val rootId = SpiritRootId.fromNameOrNull(k)
+            val lv = (v as? Number)?.toInt()?.coerceIn(0, SpiritRootId.MAX_ROOT_LEVEL) ?: 0
+            if (rootId != null && lv > 0) spiritRoots[rootId] = lv
+        }
+
+        val firstClearIds = ((root["firstClearDungeonIds"] as? List<*>) ?: emptyList<Any>())
+            .mapNotNull { it as? String }
+            .filter { it.isNotBlank() }
+            .toMutableSet()
+        // If migrating from v3 where dungeons were already cleared, register them so first-clear cannot be abused
+        if (schemaVersion < 4) {
+            dungeonRecords.forEach { (dId, rec) ->
+                if (rec.highestClearedDifficultyOrder >= 0) firstClearIds.add(dId)
+            }
+        }
+        val lastAfkClaimMs = (root["lastAfkClaimMs"] as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L
+        val highestObservedTimeMs = (root["highestObservedTimeMs"] as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L
+
         return SaveProfile(
             bestSurvivalSec = bestSurvival,
             bestWave = bestWave,
@@ -471,6 +603,10 @@ object SaveMigrationManager {
             highestWeaponLevel = highestWeaponLevel,
             highestWeaponLabel = highestWeaponLabel,
             soundEnabled = soundEnabled,
+            bgmVolume = bgmVolume,
+            sfxVolume = sfxVolume,
+            weaponVfxAlpha = weaponVfxAlpha,
+            orientationMode = orientationMode,
             unlockedAchievements = achievements,
             accountName = accountName,
             accountLevel = accountLevel,
@@ -491,7 +627,26 @@ object SaveMigrationManager {
             unlockedCosmetics = unlockedCosmetics,
             equippedCosmeticId = equippedCosmeticId,
             transactionHistory = txList,
-            claimedRunIds = claimedRuns
+            claimedRunIds = claimedRuns,
+            tuViLevel = tuViLevel,
+            tuViExp = tuViExp,
+            tribulationPity = tribulationPity,
+            tienLuc = tienLuc,
+            lastTienLucRegenMs = lastTienLucRegenMs,
+            lastDailyTienLucDay = lastDailyTienLucDay,
+            linhDan = linhDan,
+            tienTinh = tienTinh,
+            linhThao = linhThao,
+            gearShards = gearShards,
+            mountTier = mountTier,
+            wingHaloTier = wingHaloTier,
+            spiritPetTier = spiritPetTier,
+            equippedArtifact = equippedArtifact,
+            equippedDharma = equippedDharma,
+            spiritRoots = spiritRoots,
+            firstClearDungeonIds = firstClearIds,
+            lastAfkClaimMs = lastAfkClaimMs,
+            highestObservedTimeMs = highestObservedTimeMs
         )
     }
 }

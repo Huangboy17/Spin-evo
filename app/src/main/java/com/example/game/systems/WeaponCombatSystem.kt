@@ -82,6 +82,8 @@ class WeaponCombatSystem(private val rng: Random = Random.Default) {
 
         val data = WeaponRegistry.get(WeaponId.BAT_QUAI_LUAN)
         val lvStats = data.statsForLevel(level)
+        val rootMult = stats.weaponRootMultiplier(WeaponId.BAT_QUAI_LUAN)
+        val effectiveOrbDmg = lvStats.damage * rootMult
         val evolved = level >= 5
 
         val spinSpeed = lvStats.projectileSpeed * stats.projectileSpeedMultiplier
@@ -105,10 +107,12 @@ class WeaponCombatSystem(private val rng: Random = Random.Default) {
                     radius = bladeHitRadius,
                     evolved = evolved,
                     outerRing = false,
-                    color = if (evolved) data.evolvedColor else data.primaryColor
+                    color = if (evolved) data.evolvedColor else data.primaryColor,
+                    weaponLevel = level,
+                    orbitRadius = baseOrbitR
                 )
             )
-            checkOrbitBladeHits(bx, by, bladeHitRadius, lvStats.damage, evolved, player, stats, pools, sound, onEnemyKilled)
+            checkOrbitBladeHits(bx, by, bladeHitRadius, effectiveOrbDmg, evolved, player, stats, pools, sound, onEnemyKilled)
         }
 
         // Lv5 God-Tier Exclusive: Counter-rotating outer Yin-Yang ring!
@@ -126,10 +130,12 @@ class WeaponCombatSystem(private val rng: Random = Random.Default) {
                         radius = bladeHitRadius * 1.12f,
                         evolved = true,
                         outerRing = true,
-                        color = Color(0xFF00F0FF)
+                        color = Color(0xFF00F0FF),
+                        weaponLevel = 5,
+                        orbitRadius = outerR
                     )
                 )
-                checkOrbitBladeHits(bx, by, bladeHitRadius * 1.12f, lvStats.damage * 1.15f, true, player, stats, pools, sound, onEnemyKilled)
+                checkOrbitBladeHits(bx, by, bladeHitRadius * 1.12f, effectiveOrbDmg * 1.15f, true, player, stats, pools, sound, onEnemyKilled)
             }
         }
     }
@@ -183,7 +189,9 @@ class WeaponCombatSystem(private val rng: Random = Random.Default) {
         onEnemyKilled: (EnemyEntity) -> Unit
     ) {
         val data = WeaponRegistry.get(weaponId)
-        val lv = data.statsForLevel(level)
+        val rawLv = data.statsForLevel(level)
+        val rootMult = stats.weaponRootMultiplier(weaponId)
+        val lv = if (rootMult > 1.001f) rawLv.copy(damage = rawLv.damage * rootMult) else rawLv
         val evolved = level >= 5
         val color = if (evolved) data.evolvedColor else data.primaryColor
         val bonusExtraProj = when {
@@ -222,7 +230,8 @@ class WeaponCombatSystem(private val rng: Random = Random.Default) {
                         maxLife = if (evolved) 2.2f else 1.55f,
                         color = color,
                         areaRadius = if (evolved) stats.finalArea(78f) else 0f,
-                        homingStrength = if (evolved) 6.5f else 1.6f
+                        homingStrength = if (evolved) 6.5f else 1.6f,
+                        weaponLevel = level
                     )
                 }
             }
@@ -251,7 +260,8 @@ class WeaponCombatSystem(private val rng: Random = Random.Default) {
                         pierce = lv.pierce,
                         maxLife = 1.15f,
                         color = color,
-                        areaRadius = stats.finalArea(lv.area)
+                        areaRadius = stats.finalArea(lv.area),
+                        weaponLevel = level
                     )
                 }
             }
@@ -272,7 +282,8 @@ class WeaponCombatSystem(private val rng: Random = Random.Default) {
                         damage = lv.damage,
                         duration = if (evolved) 0.48f else 0.34f,
                         tickInterval = 99f,
-                        color = color
+                        color = color,
+                        weaponLevel = level
                     )
                     // Immediate impact + stun
                     for (e in pools.enemies) {
@@ -346,7 +357,8 @@ class WeaponCombatSystem(private val rng: Random = Random.Default) {
                         damage = lv.damage,
                         pierce = lv.pierce,
                         maxLife = 1.35f,
-                        color = color
+                        color = color,
+                        weaponLevel = level
                     )
                 }
             }
@@ -383,7 +395,8 @@ class WeaponCombatSystem(private val rng: Random = Random.Default) {
                         pierce = lv.pierce,
                         maxLife = 1.25f,
                         color = color,
-                        bonusCritRate = bonusCrit
+                        bonusCritRate = bonusCrit,
+                        weaponLevel = level
                     )
                 }
             }
@@ -412,7 +425,8 @@ class WeaponCombatSystem(private val rng: Random = Random.Default) {
                         duration = if (evolved) 0.34f else 0.24f,
                         tickInterval = 99f,
                         color = color,
-                        angleRad = a
+                        angleRad = a,
+                        weaponLevel = level
                     )
                     // Immediate cleave arc hit check
                     val arcHalfAngle = if (evolved) PI.toFloat() else 1.15f
@@ -470,7 +484,8 @@ class WeaponCombatSystem(private val rng: Random = Random.Default) {
                         pierce = 1,
                         maxLife = 0.58f,
                         color = color,
-                        areaRadius = stats.finalArea(lv.area)
+                        areaRadius = stats.finalArea(lv.area),
+                        weaponLevel = level
                     )
                 }
             }
@@ -500,7 +515,8 @@ class WeaponCombatSystem(private val rng: Random = Random.Default) {
                         damage = lv.damage,
                         pierce = lv.pierce,
                         maxLife = if (evolved) 2.6f else 1.9f,
-                        color = color
+                        color = color,
+                        weaponLevel = level
                     )
                 }
             }
@@ -520,7 +536,8 @@ class WeaponCombatSystem(private val rng: Random = Random.Default) {
                         damage = lv.damage,
                         duration = if (evolved) 0.68f else 0.55f,
                         tickInterval = 0.08f,
-                        color = color
+                        color = color,
+                        weaponLevel = level
                     )
                 }
                 pools.spawnShockwave(player.position.x, player.position.y, maxR, color, duration = 0.45f, strokeWidth = if (evolved) 7f else 4.5f)
@@ -681,6 +698,10 @@ class WeaponCombatSystem(private val rng: Random = Random.Default) {
                                 e, p.damage, if (p.evolved) 0.10f else 0f, 150f, p.angleRad,
                                 stats, pools, sound, p.color, onEnemyKilled
                             )
+                            // Heavy war-axe ground dust & kinetic shockwave on Lv3+ hits
+                            if (p.weaponLevel >= 3) {
+                                pools.spawnShockwave(e.x, e.y, if (p.evolved) 68f else 42f, Color(0xFFD97706), duration = 0.22f, strokeWidth = if (p.evolved) 5f else 3f)
+                            }
                             // Lv5 Khai Thiên Thần Phủ: leech 1 HP on kill!
                             if (p.evolved && hpBefore > 0f && !e.active) {
                                 stats.heal(1f)

@@ -1,7 +1,10 @@
 package com.example.game.stats
 
+import com.example.game.cultivation.DharmaFormId
+import com.example.game.cultivation.SpiritRootManager
 import com.example.game.data.PassiveId
 import com.example.game.data.PassiveRegistry
+import com.example.game.data.WeaponId
 import com.example.game.meta.EquipmentSpecialEffect
 import com.example.game.meta.MetaStatBonuses
 import kotlin.math.max
@@ -35,8 +38,14 @@ class CharacterStats {
 
     private var metaBonuses: MetaStatBonuses = MetaStatBonuses.EMPTY
 
+    val currentMetaBonuses: MetaStatBonuses
+        get() = metaBonuses
+
     val activeEquipmentEffects: Set<EquipmentSpecialEffect>
         get() = metaBonuses.activeEffects
+
+    /** True during 8-second Pháp Tướng Thiên Địa transformation (x3 DMG, x1.5 Area, Invulnerable). */
+    var dharmaActive: Boolean = false
 
     var maxHp: Float = BASE_MAX_HP
         private set
@@ -73,6 +82,7 @@ class CharacterStats {
 
     fun resetToBase(bonuses: MetaStatBonuses = MetaStatBonuses.EMPTY) {
         metaBonuses = bonuses
+        dharmaActive = false
         characterLevel = 1
         phaGioiTier = 0
         maxHp = BASE_MAX_HP
@@ -141,9 +151,18 @@ class CharacterStats {
     }
 
     // Standard Combat Formulas
-    fun finalDamage(baseDamage: Float): Float = baseDamage * damageMultiplier
+    fun weaponRootMultiplier(weaponId: WeaponId): Float =
+        1.0f + SpiritRootManager.weaponElementalDamageBonus(weaponId, metaBonuses.spiritRoots)
 
-    fun finalArea(baseArea: Float): Float = baseArea * areaMultiplier
+    fun finalDamage(baseDamage: Float): Float {
+        val dharmaMult = if (dharmaActive) DharmaFormId.DAMAGE_MULTIPLIER else 1.0f
+        return baseDamage * damageMultiplier * dharmaMult
+    }
+
+    fun finalArea(baseArea: Float): Float {
+        val dharmaMult = if (dharmaActive) DharmaFormId.AREA_MULTIPLIER else 1.0f
+        return baseArea * areaMultiplier * dharmaMult
+    }
 
     fun finalCooldown(baseCooldown: Float): Float = baseCooldown * (1f - cooldownReduction)
 
@@ -152,9 +171,13 @@ class CharacterStats {
     fun finalProjectileSpeed(baseSpeed: Float): Float = baseSpeed * projectileSpeedMultiplier
 
     /**
-     * Armor reduces incoming damage by a flat amount, with a strict minimum of 1 damage per hit.
+     * Mount contact DR + Armor reduces incoming damage, with a strict minimum of 1 damage per hit.
      */
-    fun calculateDamageTaken(rawDamage: Float): Float = max(1f, rawDamage - armor)
+    fun calculateDamageTaken(rawDamage: Float): Float {
+        val dr = metaBonuses.contactDamageReduction.coerceIn(0f, 0.25f)
+        val afterMountDr = rawDamage * (1f - dr)
+        return max(1f, afterMountDr - armor)
+    }
 
     fun applyDamage(rawDamage: Float): Float {
         val actual = calculateDamageTaken(rawDamage)
@@ -178,6 +201,16 @@ class CharacterStats {
     }
 
     fun healPercent(percent: Float): Float = heal(maxHp * percent)
+
+    /**
+     * Restores a fraction of Max HP specifically for Revive (works when currentHp == 0f).
+     * Never exceeds maxHp and never resets stats or passives.
+     */
+    fun restoreHpFraction(fraction: Float): Float {
+        val target = (maxHp * fraction.coerceIn(0.05f, 1.0f)).coerceAtLeast(1f)
+        currentHp = target.coerceAtMost(maxHp)
+        return currentHp
+    }
 
     fun setCurrentHpForTest(hp: Float) {
         currentHp = hp.coerceIn(0f, maxHp)

@@ -4,7 +4,12 @@ import androidx.compose.ui.graphics.Color
 import com.example.game.assets.AssetLoader
 import com.example.game.meta.ItemQuality
 import com.example.game.meta.MaterialId
+import com.example.game.systems.ControllerPattern
 import com.example.game.systems.EnemyArchetype
+import com.example.game.systems.EnemyCombatRole
+import com.example.game.systems.MeleeVariant
+import com.example.game.systems.PoisonPattern
+import com.example.game.systems.RangedPattern
 
 /**
  * Distinct combat roles & special skills for enemies across dungeons & difficulties (Section IV.4).
@@ -39,7 +44,12 @@ data class DungeonEnemyTemplate(
     val baseDamage: Float,
     val baseSpeed: Float,
     val baseRadius: Float,
-    val roleSkill: EnemyRoleSkill
+    val roleSkill: EnemyRoleSkill,
+    val combatRole: EnemyCombatRole = EnemyCombatRole.MELEE,
+    val meleeVariant: MeleeVariant = MeleeVariant.STANDARD,
+    val rangedPattern: RangedPattern = RangedPattern.SINGLE_BOLT,
+    val poisonPattern: PoisonPattern = PoisonPattern.POISON_ORB_POOL,
+    val controllerPattern: ControllerPattern = ControllerPattern.FROST_ZONE
 )
 
 data class DungeonBossTemplate(
@@ -114,12 +124,13 @@ object DungeonRegistry {
             floorTintColor = Color(0x142A241E),
             ambientAccentColor = Color(0xFFD97706),
             normalEnemies = listOf(
-                DungeonEnemyTemplate("Cương Thi", AssetLoader.KEY_ENEMY_4, EnemyArchetype.YEU_MA, 38f, 8f, 76f, 21f, EnemyRoleSkill.NONE),
-                DungeonEnemyTemplate("Yêu Lang", AssetLoader.KEY_ENEMY_3, EnemyArchetype.MA_THU, 30f, 8f, 108f, 20f, EnemyRoleSkill.DASHER),
-                DungeonEnemyTemplate("Quỷ Binh", AssetLoader.KEY_ENEMY_1, EnemyArchetype.YEU_MA, 42f, 9f, 84f, 21f, EnemyRoleSkill.SHIELDER)
+                DungeonEnemyTemplate("Cương Thi", AssetLoader.KEY_ENEMY_4, EnemyArchetype.YEU_MA, 46f, 10f, 70f, 22f, EnemyRoleSkill.NONE, combatRole = EnemyCombatRole.MELEE, meleeVariant = MeleeVariant.HEAVY_ARMORED),
+                DungeonEnemyTemplate("Quỷ Binh", AssetLoader.KEY_ENEMY_1, EnemyArchetype.YEU_MA, 34f, 8f, 92f, 20f, EnemyRoleSkill.NONE, combatRole = EnemyCombatRole.MELEE, meleeVariant = MeleeVariant.STANDARD),
+                DungeonEnemyTemplate("Yêu Lang", AssetLoader.KEY_ENEMY_3, EnemyArchetype.MA_THU, 32f, 11f, 104f, 20f, EnemyRoleSkill.DASHER, combatRole = EnemyCombatRole.CHARGER),
+                DungeonEnemyTemplate("Âm Hồn Xạ Thủ", AssetLoader.KEY_ENEMY_5, EnemyArchetype.TA_DAO, 28f, 8f, 96f, 19f, EnemyRoleSkill.FAN_SHOOTER, combatRole = EnemyCombatRole.RANGED, rangedPattern = RangedPattern.SINGLE_BOLT)
             ),
             eliteEnemies = listOf(
-                DungeonEnemyTemplate("Hắc Phong Đầu Lĩnh", AssetLoader.KEY_ELITE_1, EnemyArchetype.YEU_MA, 48f, 11f, 90f, 22f, EnemyRoleSkill.ELITE_BUFFER)
+                DungeonEnemyTemplate("Hắc Phong Đầu Lĩnh", AssetLoader.KEY_ELITE_1, EnemyArchetype.YEU_MA, 52f, 11f, 92f, 22f, EnemyRoleSkill.ELITE_BUFFER, combatRole = EnemyCombatRole.SUPPORT)
             ),
             finalBoss = DungeonBossTemplate(
                 name = "Cương Thi Vương",
@@ -129,7 +140,7 @@ object DungeonRegistry {
                 baseDamage = 20f,
                 baseSpeed = 98f,
                 skillType = BossSkillType.SUMMON_MINIONS,
-                skillSummary = "Triệu hồi tiểu Cương Thi vây hãm và giậm chấn động."
+                skillSummary = "4 kỹ năng: Giậm chấn cận chiến, Phóng Cốt Đạn quạt, Vòng Tử Khí AoE và Triệu hồi Tiểu Cương Thi."
             ),
             rewardTable = DungeonRewardTable(
                 baseLinhThach = 110,
@@ -164,12 +175,13 @@ object DungeonRegistry {
             floorTintColor = Color(0x120C3B2E),
             ambientAccentColor = Color(0xFF34D399),
             normalEnemies = listOf(
-                DungeonEnemyTemplate("Độc Xà", AssetLoader.KEY_ENEMY_DOC_XA, EnemyArchetype.MA_THU, 34f, 9f, 118f, 19f, EnemyRoleSkill.POISON_SPAWNER),
-                DungeonEnemyTemplate("Yêu Thú", AssetLoader.KEY_ENEMY_3, EnemyArchetype.MA_THU, 42f, 10f, 114f, 20f, EnemyRoleSkill.DASHER),
-                DungeonEnemyTemplate("Thích Khách", AssetLoader.KEY_ENEMY_5, EnemyArchetype.TA_DAO, 36f, 11f, 126f, 19f, EnemyRoleSkill.FAN_SHOOTER)
+                DungeonEnemyTemplate("Độc Xà", AssetLoader.KEY_ENEMY_DOC_XA, EnemyArchetype.MA_THU, 36f, 9f, 112f, 19f, EnemyRoleSkill.POISON_SPAWNER, combatRole = EnemyCombatRole.POISON_DENIAL, poisonPattern = PoisonPattern.POISON_CONE),
+                DungeonEnemyTemplate("Yêu Thú", AssetLoader.KEY_ENEMY_3, EnemyArchetype.MA_THU, 42f, 11f, 110f, 20f, EnemyRoleSkill.DASHER, combatRole = EnemyCombatRole.CHARGER),
+                DungeonEnemyTemplate("Thích Khách", AssetLoader.KEY_ENEMY_5, EnemyArchetype.TA_DAO, 34f, 10f, 118f, 19f, EnemyRoleSkill.FAN_SHOOTER, combatRole = EnemyCombatRole.RANGED, rangedPattern = RangedPattern.FAN_TRIPLE),
+                DungeonEnemyTemplate("Độc Phong Quái", AssetLoader.KEY_ENEMY_2, EnemyArchetype.MA_THU, 35f, 9f, 106f, 19f, EnemyRoleSkill.POISON_SPAWNER, combatRole = EnemyCombatRole.POISON_DENIAL, poisonPattern = PoisonPattern.POISON_ORB_POOL)
             ),
             eliteEnemies = listOf(
-                DungeonEnemyTemplate("U Minh Ám Sát Giả", AssetLoader.KEY_ELITE_1, EnemyArchetype.TA_DAO, 52f, 12f, 108f, 22f, EnemyRoleSkill.ELITE_BUFFER)
+                DungeonEnemyTemplate("U Minh Ám Sát Giả", AssetLoader.KEY_ELITE_1, EnemyArchetype.TA_DAO, 54f, 12f, 104f, 22f, EnemyRoleSkill.ELITE_BUFFER, combatRole = EnemyCombatRole.CONTROLLER, controllerPattern = ControllerPattern.SNARE_CHAIN)
             ),
             finalBoss = DungeonBossTemplate(
                 name = "Xà Vương",
@@ -179,7 +191,7 @@ object DungeonRegistry {
                 baseDamage = 24f,
                 baseSpeed = 114f,
                 skillType = BossSkillType.POISON_AMBUSH,
-                skillSummary = "Phóng nọc độc hình quạt, tạo vùng chướng khí và lao phục kích."
+                skillSummary = "4 kỹ năng: Lao phục kích khóa hướng, Phun nọc độc 5 tia, Vùng Độc Trận AoE và Ném Độc Vật phân tán."
             ),
             rewardTable = DungeonRewardTable(
                 baseLinhThach = 175,
@@ -214,12 +226,13 @@ object DungeonRegistry {
             floorTintColor = Color(0x144C140A),
             ambientAccentColor = Color(0xFFFF6B2B),
             normalEnemies = listOf(
-                DungeonEnemyTemplate("Hỏa Yêu", AssetLoader.KEY_ENEMY_HOA_YEU, EnemyArchetype.YEU_MA, 48f, 12f, 98f, 21f, EnemyRoleSkill.DEATH_EXPLODER),
-                DungeonEnemyTemplate("Ma Binh", AssetLoader.KEY_ENEMY_4, EnemyArchetype.YEU_MA, 56f, 13f, 92f, 22f, EnemyRoleSkill.SELF_HEALER),
-                DungeonEnemyTemplate("Hỏa Linh", AssetLoader.KEY_ENEMY_2, EnemyArchetype.TA_DAO, 44f, 13f, 112f, 20f, EnemyRoleSkill.FAN_SHOOTER)
+                DungeonEnemyTemplate("Hỏa Yêu", AssetLoader.KEY_ENEMY_HOA_YEU, EnemyArchetype.YEU_MA, 44f, 15f, 110f, 21f, EnemyRoleSkill.DEATH_EXPLODER, combatRole = EnemyCombatRole.EXPLODER),
+                DungeonEnemyTemplate("Ma Binh", AssetLoader.KEY_ENEMY_4, EnemyArchetype.YEU_MA, 52f, 14f, 114f, 21f, EnemyRoleSkill.SELF_HEALER, combatRole = EnemyCombatRole.MELEE, meleeVariant = MeleeVariant.BERSERKER),
+                DungeonEnemyTemplate("Hỏa Linh", AssetLoader.KEY_ENEMY_2, EnemyArchetype.TA_DAO, 42f, 13f, 104f, 20f, EnemyRoleSkill.FAN_SHOOTER, combatRole = EnemyCombatRole.RANGED, rangedPattern = RangedPattern.HEAVY_AOE_ORB),
+                DungeonEnemyTemplate("Viêm Pháp Sư", AssetLoader.KEY_ENEMY_5, EnemyArchetype.TA_DAO, 46f, 11f, 94f, 20f, EnemyRoleSkill.NONE, combatRole = EnemyCombatRole.SUMMONER)
             ),
             eliteEnemies = listOf(
-                DungeonEnemyTemplate("Hỏa Diễm Yêu Hầu", AssetLoader.KEY_ELITE_2, EnemyArchetype.MA_THU, 64f, 15f, 108f, 22f, EnemyRoleSkill.ELITE_BUFFER)
+                DungeonEnemyTemplate("Hỏa Diễm Yêu Hầu", AssetLoader.KEY_ELITE_2, EnemyArchetype.MA_THU, 66f, 15f, 106f, 22f, EnemyRoleSkill.ELITE_BUFFER, combatRole = EnemyCombatRole.SUPPORT)
             ),
             finalBoss = DungeonBossTemplate(
                 name = "Xích Viêm Ma Quân",
@@ -229,7 +242,7 @@ object DungeonRegistry {
                 baseDamage = 29f,
                 baseSpeed = 112f,
                 skillType = BossSkillType.INFERNO_AOE,
-                skillSummary = "Kích nổ vòng lửa dung nham diện rộng và phóng cầu hỏa diệm."
+                skillSummary = "4 kỹ năng: Đập Hỏa Ngục cận chiến, Loạt Hỏa Cầu tầm xa, Hồ Dung Nham cháy liên tục và Bùng Nổ 3 vòng lửa."
             ),
             rewardTable = DungeonRewardTable(
                 baseLinhThach = 260,
@@ -264,13 +277,14 @@ object DungeonRegistry {
             floorTintColor = Color(0x120B2847),
             ambientAccentColor = Color(0xFF38BDF8),
             normalEnemies = listOf(
-                DungeonEnemyTemplate("Băng Linh", AssetLoader.KEY_ENEMY_BANG_LINH, EnemyArchetype.TA_DAO, 54f, 14f, 110f, 20f, EnemyRoleSkill.FAN_SHOOTER),
-                DungeonEnemyTemplate("Tuyết Ma", AssetLoader.KEY_ENEMY_3, EnemyArchetype.MA_THU, 62f, 15f, 108f, 21f, EnemyRoleSkill.DASHER),
-                DungeonEnemyTemplate("Hộ Vệ Băng", AssetLoader.KEY_ENEMY_4, EnemyArchetype.YEU_MA, 74f, 14f, 88f, 23f, EnemyRoleSkill.SHIELDER)
+                DungeonEnemyTemplate("Băng Linh", AssetLoader.KEY_ENEMY_BANG_LINH, EnemyArchetype.TA_DAO, 52f, 14f, 106f, 20f, EnemyRoleSkill.FAN_SHOOTER, combatRole = EnemyCombatRole.RANGED, rangedPattern = RangedPattern.SLOW_HOMING),
+                DungeonEnemyTemplate("Tuyết Ma", AssetLoader.KEY_ENEMY_3, EnemyArchetype.MA_THU, 60f, 16f, 110f, 21f, EnemyRoleSkill.DASHER, combatRole = EnemyCombatRole.CHARGER),
+                DungeonEnemyTemplate("Hộ Vệ Băng", AssetLoader.KEY_ENEMY_4, EnemyArchetype.YEU_MA, 84f, 16f, 82f, 23f, EnemyRoleSkill.SHIELDER, combatRole = EnemyCombatRole.MELEE, meleeVariant = MeleeVariant.HEAVY_ARMORED),
+                DungeonEnemyTemplate("Băng Pháp Sư", AssetLoader.KEY_ENEMY_5, EnemyArchetype.TA_DAO, 54f, 13f, 98f, 20f, EnemyRoleSkill.NONE, combatRole = EnemyCombatRole.CONTROLLER, controllerPattern = ControllerPattern.FROST_ZONE)
             ),
             eliteEnemies = listOf(
-                DungeonEnemyTemplate("Hàn Băng Tướng Quân", AssetLoader.KEY_ELITE_1, EnemyArchetype.YEU_MA, 78f, 17f, 102f, 22f, EnemyRoleSkill.ELITE_BUFFER),
-                DungeonEnemyTemplate("Băng Sương Yêu Vương", AssetLoader.KEY_ELITE_2, EnemyArchetype.MA_THU, 74f, 18f, 114f, 22f, EnemyRoleSkill.SELF_HEALER)
+                DungeonEnemyTemplate("Hàn Băng Tướng Quân", AssetLoader.KEY_ELITE_1, EnemyArchetype.YEU_MA, 80f, 17f, 100f, 22f, EnemyRoleSkill.ELITE_BUFFER, combatRole = EnemyCombatRole.SUPPORT),
+                DungeonEnemyTemplate("Băng Sương Yêu Vương", AssetLoader.KEY_ELITE_2, EnemyArchetype.MA_THU, 74f, 16f, 102f, 22f, EnemyRoleSkill.SELF_HEALER, combatRole = EnemyCombatRole.SUMMONER)
             ),
             finalBoss = DungeonBossTemplate(
                 name = "Hàn Băng Thánh Chủ",
@@ -280,7 +294,7 @@ object DungeonRegistry {
                 baseDamage = 34f,
                 baseSpeed = 116f,
                 skillType = BossSkillType.FROST_NOVA,
-                skillSummary = "Đa giai đoạn: Bão băng làm chậm diện rộng và loạt băng tiễn xuyên phá."
+                skillSummary = "4 kỹ năng đa pha: Chém Hàn Kiếm cận chiến, Bão Băng Châm tỏa tròn, Vùng Băng Giá làm chậm và Đóng Băng khu vực."
             ),
             rewardTable = DungeonRewardTable(
                 baseLinhThach = 370,
@@ -315,13 +329,14 @@ object DungeonRegistry {
             floorTintColor = Color(0x16260B3F),
             ambientAccentColor = Color(0xFFC084FC),
             normalEnemies = listOf(
-                DungeonEnemyTemplate("Thiên Ma", AssetLoader.KEY_ENEMY_THIEN_MA, EnemyArchetype.TA_DAO, 68f, 17f, 118f, 21f, EnemyRoleSkill.FAN_SHOOTER),
-                DungeonEnemyTemplate("Ma Tướng", AssetLoader.KEY_ENEMY_1, EnemyArchetype.YEU_MA, 84f, 18f, 102f, 22f, EnemyRoleSkill.DEATH_EXPLODER),
-                DungeonEnemyTemplate("Cổ Thần", AssetLoader.KEY_ENEMY_4, EnemyArchetype.YEU_MA, 92f, 19f, 94f, 23f, EnemyRoleSkill.SELF_HEALER)
+                DungeonEnemyTemplate("Thiên Ma", AssetLoader.KEY_ENEMY_THIEN_MA, EnemyArchetype.TA_DAO, 66f, 18f, 120f, 21f, EnemyRoleSkill.DASHER, combatRole = EnemyCombatRole.CHARGER),
+                DungeonEnemyTemplate("Ma Tướng", AssetLoader.KEY_ENEMY_1, EnemyArchetype.YEU_MA, 76f, 22f, 112f, 22f, EnemyRoleSkill.DEATH_EXPLODER, combatRole = EnemyCombatRole.EXPLODER),
+                DungeonEnemyTemplate("Cổ Thần Pháp Sư", AssetLoader.KEY_ENEMY_4, EnemyArchetype.YEU_MA, 88f, 17f, 92f, 23f, EnemyRoleSkill.SELF_HEALER, combatRole = EnemyCombatRole.SUMMONER),
+                DungeonEnemyTemplate("Hư Không Ma Pháp", AssetLoader.KEY_ENEMY_5, EnemyArchetype.TA_DAO, 68f, 17f, 108f, 20f, EnemyRoleSkill.FAN_SHOOTER, combatRole = EnemyCombatRole.RANGED, rangedPattern = RangedPattern.FAN_TRIPLE)
             ),
             eliteEnemies = listOf(
-                DungeonEnemyTemplate("Hắc Phong Ma Tướng", AssetLoader.KEY_ELITE_1, EnemyArchetype.YEU_MA, 96f, 20f, 110f, 23f, EnemyRoleSkill.ELITE_BUFFER),
-                DungeonEnemyTemplate("Hỏa Ngục Cổ Yêu", AssetLoader.KEY_ELITE_2, EnemyArchetype.MA_THU, 92f, 21f, 120f, 23f, EnemyRoleSkill.POISON_SPAWNER)
+                DungeonEnemyTemplate("Hắc Phong Ma Tướng", AssetLoader.KEY_ELITE_1, EnemyArchetype.YEU_MA, 98f, 20f, 108f, 23f, EnemyRoleSkill.ELITE_BUFFER, combatRole = EnemyCombatRole.SUPPORT),
+                DungeonEnemyTemplate("Hỏa Ngục Cổ Yêu", AssetLoader.KEY_ELITE_2, EnemyArchetype.MA_THU, 92f, 20f, 114f, 23f, EnemyRoleSkill.POISON_SPAWNER, combatRole = EnemyCombatRole.POISON_DENIAL, poisonPattern = PoisonPattern.POISON_SCATTER)
             ),
             finalBoss = DungeonBossTemplate(
                 name = "Thiên Ma Đế",
@@ -331,7 +346,7 @@ object DungeonRegistry {
                 baseDamage = 40f,
                 baseSpeed = 124f,
                 skillType = BossSkillType.VOID_METEOR,
-                skillSummary = "Đa giai đoạn tối thượng: Thiên thạch hư không né tránh, triệu hồi Tinh Anh & bão ma đạn."
+                skillSummary = "4 kỹ năng tối thượng: Dịch chuyển áp sát chém, Loạt Ma Đạn 7 tia, Thiên Thạch Hư Không AoE và Triệu hồi Ma Binh."
             ),
             rewardTable = DungeonRewardTable(
                 baseLinhThach = 520,
