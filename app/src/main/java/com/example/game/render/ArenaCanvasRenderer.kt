@@ -203,6 +203,10 @@ object ArenaCanvasRenderer {
             val hpRatio = (engine.stats.currentHp / engine.stats.maxHp.coerceAtLeast(1f)).coerceIn(0f, 1f)
             val heroRealm = com.example.game.data.CultivationRealmRegistry.forLevel(engine.levelUpManager.level)
 
+            val loadout = engine.visualLoadout
+            val skinIdleKey = loadout.skin.assetKey
+            val skinWalkKey = loadout.skin.walkAssetKey ?: skinIdleKey
+
             for (e in visibleEnemiesBuffer) {
                 if (!playerDrawn && engine.player.isAlive && e.y >= playerY) {
                     drawHeroXianxiaBackPillars(engine, timeSec, vfxAlpha)
@@ -220,9 +224,11 @@ object ArenaCanvasRenderer {
                         timeSec = timeSec,
                         realm = heroRealm,
                         isMoving = engine.player.isMoving,
-                        reviveAuraTimer = engine.reviveAuraTimer
+                        reviveAuraTimer = engine.reviveAuraTimer,
+                        skinIdleKey = skinIdleKey,
+                        skinWalkKey = skinWalkKey
                     )
-                    drawSpiritPetCompanion(engine, timeSec)
+                    drawFloatingArtifactAndPet(engine, timeSec, vfxAlpha)
                     playerDrawn = true
                 }
                 drawManhuaEnemy(e, timeSec)
@@ -243,9 +249,11 @@ object ArenaCanvasRenderer {
                     timeSec = timeSec,
                     realm = heroRealm,
                     isMoving = engine.player.isMoving,
-                    reviveAuraTimer = engine.reviveAuraTimer
+                    reviveAuraTimer = engine.reviveAuraTimer,
+                    skinIdleKey = skinIdleKey,
+                    skinWalkKey = skinWalkKey
                 )
-                drawSpiritPetCompanion(engine, timeSec)
+                drawFloatingArtifactAndPet(engine, timeSec, vfxAlpha)
             }
 
             // 8. Orbiting Bát Quái Luân / Lv5 Thái Cực Vô Cực Luân (respects user VFX opacity)
@@ -331,70 +339,160 @@ object ArenaCanvasRenderer {
     private fun DrawScope.drawHeroXianxiaBackPillars(engine: GameEngine, timeSec: Float, vfxAlpha: Float) {
         val px = engine.player.position.x
         val py = engine.player.position.y
-        val alphaScale = (0.55f + 0.45f * vfxAlpha).coerceIn(0.35f, 1f)
+        val flipX = cos(engine.player.facingAngle) < -0.05f
+        val walkBounce = if (engine.player.isMoving) abs(sin(engine.player.moveAnimPhase * 1.15f)) * 5.5f else sin(timeSec * 2.6f) * 1.8f
+        val alphaScale = (0.65f + 0.35f * vfxAlpha).coerceIn(0.45f, 1f)
+        val loadout = engine.visualLoadout
 
-        // 1. Tọa Kỵ (Flying Sword / Lotus / Phoenix / Qilin / Dragon Aura under Hero's feet)
-        val mount = engine.activeMountTier
-        val mountCol = mount.color
-        val mountPulse = 0.85f + 0.15f * sin(timeSec * 5f)
-        drawOval(
-            color = mountCol.copy(alpha = 0.22f * alphaScale * mountPulse),
-            topLeft = Offset(px - 34f, py + 12f),
-            size = Size(68f, 22f)
-        )
-        drawOval(
-            color = mountCol.copy(alpha = 0.72f * alphaScale),
-            topLeft = Offset(px - 30f, py + 14f),
-            size = Size(60f, 18f),
-            style = Stroke(width = 2.2f)
-        )
+        // LAYER 2: PHÁP TƯỚNG THIÊN ĐỊA — Giant towering real Deity Avatar PNG behind Hero during 8s activation!
+        if (engine.dharmaActiveTimer > 0f) {
+            val dSpec = loadout.dharma
+            val dCol = dSpec.accentColor
+            val totalDur = com.example.game.cultivation.DharmaFormId.DURATION_SEC
+            val elapsed = (totalDur - engine.dharmaActiveTimer).coerceAtLeast(0f)
+            val fadeIn = (elapsed / 0.40f).coerceIn(0f, 1f)
+            val fadeOut = (engine.dharmaActiveTimer / 0.45f).coerceIn(0f, 1f)
+            val dAlpha = (fadeIn * fadeOut).coerceIn(0f, 1f)
+            val riseY = (1f - fadeIn) * 34f + sin(timeSec * 3.8f) * 6f
+            val dSize = dSpec.gameplaySizePx * (0.86f + 0.14f * fadeIn)
+            val dCenter = Offset(px + dSpec.offsetX, py + dSpec.offsetY + riseY - walkBounce * 0.4f)
 
-        // 2. Tiên Dực / Đạo Hoàn (Radiant Halo behind Hero shoulders)
-        val wing = engine.activeWingHaloTier
-        val wingR = 26f + wing.tier * 3.5f
-        val haloCenter = Offset(px, py - 12f)
-        drawCircle(
-            color = wing.color.copy(alpha = 0.18f * alphaScale),
-            radius = wingR,
-            center = haloCenter
-        )
-        drawCircle(
-            color = wing.color.copy(alpha = 0.65f * alphaScale),
-            radius = wingR,
-            center = haloCenter,
-            style = Stroke(width = 2.2f + wing.tier * 0.35f)
-        )
-        val runeCount = 3 + wing.tier
-        for (i in 0 until runeCount) {
-            val a = timeSec * 1.6f + i * (2f * PI.toFloat() / runeCount)
-            drawCircle(
-                color = wing.color.copy(alpha = 0.90f * alphaScale),
-                radius = 3.2f,
-                center = Offset(haloCenter.x + cos(a) * wingR, haloCenter.y + sin(a) * wingR)
+            // Celestial golden/elemental backdrop aura ring
+            drawCircle(dCol.copy(alpha = 0.22f * dAlpha * alphaScale), radius = dSize * 0.56f, center = dCenter)
+            drawCircle(Color(0xFFFFD700).copy(alpha = 0.72f * dAlpha * alphaScale), radius = dSize * 0.52f, center = dCenter, style = Stroke(width = 4.2f))
+
+            // Real towering Pháp Tướng Deity PNG sprite!
+            drawSpriteCentered(
+                key = dSpec.assetKey,
+                center = dCenter,
+                widthPx = dSize,
+                heightPx = dSize,
+                flipX = flipX,
+                alpha = 0.84f * dAlpha,
+                fallbackColor = dCol,
+                fallbackCircle = true
             )
         }
 
-        // 3. Pháp Tướng Thiên Địa (Giant radiant golden/azure Dharma Avatar during 8s activation!)
-        if (engine.dharmaActiveTimer > 0f) {
-            val dCol = engine.activeDharma.color
-            val pulse = 0.92f + 0.08f * sin(timeSec * 12f)
-            val dharmaR = 76f * pulse
-            val dCenter = Offset(px, py - 24f)
-            drawCircle(dCol.copy(alpha = 0.18f * alphaScale), radius = dharmaR, center = dCenter)
-            drawCircle(dCol.copy(alpha = 0.80f * alphaScale), radius = dharmaR, center = dCenter, style = Stroke(width = 4.5f))
-            drawCircle(Color(0xFFFFD700).copy(alpha = 0.55f * alphaScale), radius = dharmaR * 0.72f, center = dCenter, style = Stroke(width = 2.6f))
-        }
+        // LAYER 3: TIÊN DỰC & ĐẠO HOÀN — Real Wing / Halo PNG locked behind Hero's back/head!
+        val wingSpec = loadout.wingOrHalo
+        val wingCenter = Offset(px + wingSpec.offsetX, py + wingSpec.offsetY - walkBounce)
+        val wingSpinDeg = if (wingSpec.idleAnim == VisualAnimationKind.SLOW_SPIN) (timeSec * 38f) % 360f else 0f
+        val wingFlapScaleX = if (wingSpec.idleAnim == VisualAnimationKind.WING_FLAP) {
+            val freq = if (engine.player.isMoving) 9.5f else 4.8f
+            0.90f + 0.14f * sin(timeSec * freq)
+        } else 1.0f
+        drawSpriteCentered(
+            key = wingSpec.assetKey,
+            center = wingCenter,
+            widthPx = wingSpec.gameplaySizePx * wingFlapScaleX,
+            heightPx = wingSpec.gameplaySizePx,
+            rotationDeg = wingSpinDeg,
+            flipX = flipX && wingSpec.displayType == VisualDisplayType.BACK_WING,
+            alpha = 0.92f * alphaScale,
+            fallbackColor = wingSpec.accentColor,
+            fallbackCircle = true
+        )
+
+        // LAYER 4: TỌA KỴ — Real Mount PNG rendered directly beneath Hero's feet with hover/flight motion!
+        val mountSpec = loadout.mount
+        val mountBob = if (engine.player.isMoving) sin(engine.player.moveAnimPhase * 1.4f) * 4.5f else sin(timeSec * 3.4f) * 3.0f
+        val mountCenter = Offset(px + mountSpec.offsetX, py + mountSpec.offsetY + mountBob)
+        drawOval(
+            color = mountSpec.accentColor.copy(alpha = 0.24f * alphaScale),
+            topLeft = Offset(mountCenter.x - 42f, mountCenter.y + 8f),
+            size = Size(84f, 22f)
+        )
+        drawSpriteCentered(
+            key = mountSpec.assetKey,
+            center = mountCenter,
+            widthPx = mountSpec.gameplaySizePx,
+            heightPx = mountSpec.gameplaySizePx * 0.78f,
+            flipX = flipX,
+            alpha = 0.96f,
+            fallbackColor = mountSpec.accentColor,
+            fallbackCircle = true
+        )
     }
 
-    private fun DrawScope.drawSpiritPetCompanion(engine: GameEngine, timeSec: Float) {
-        val pet = engine.activeSpiritPetTier
-        val bob = sin(timeSec * 6.5f) * 3.5f
-        val c = Offset(engine.petX, engine.petY + bob)
-        val r = 9.5f + pet.tier * 1.1f
-        drawCircle(pet.color.copy(alpha = 0.28f), radius = r * 1.6f, center = c)
-        drawCircle(InkBlack, radius = r + 1.8f, center = c)
-        drawCircle(pet.color, radius = r, center = c)
-        drawCircle(Color.White.copy(alpha = 0.85f), radius = r * 0.36f, center = Offset(c.x - 2f, c.y - 2f))
+    private fun DrawScope.drawFloatingArtifactAndPet(engine: GameEngine, timeSec: Float, vfxAlpha: Float) {
+        val px = engine.player.position.x
+        val py = engine.player.position.y
+        val loadout = engine.visualLoadout
+        val alphaScale = (0.65f + 0.35f * vfxAlpha).coerceIn(0.45f, 1f)
+
+        // LAYER 6: TIÊN THIÊN CHÍ BẢO — Real Artifact PNG (Orbiting Idle -> Dramatic Active Cast Spectacle!)
+        val artSpec = loadout.artifact
+        val artCol = artSpec.accentColor
+        if (engine.artifactActiveVisualTimer > 0f) {
+            val frac = (engine.artifactActiveVisualTimer / 2.4f).coerceIn(0f, 1f)
+            val activeSize = when (engine.activeArtifact) {
+                com.example.game.cultivation.SupremeArtifactId.THAI_CUC_DO -> 170f
+                com.example.game.cultivation.SupremeArtifactId.TRU_TIEN_KIEM_TRAN -> 152f
+                else -> 124f
+            } * (0.88f + 0.22f * sin(frac * PI.toFloat()))
+            val artCenter = when (engine.activeArtifact) {
+                com.example.game.cultivation.SupremeArtifactId.THAI_CUC_DO -> Offset(px, py + 6f)
+                else -> Offset(px, py - 62f + sin(timeSec * 10f) * 4f)
+            }
+            val rotDeg = when (artSpec.activeAnim) {
+                VisualAnimationKind.RING_SHAKE -> sin(timeSec * 36f) * 16f
+                VisualAnimationKind.SLOW_SPIN -> (timeSec * 145f) % 360f
+                else -> 0f
+            }
+            // Radiant cast halo + expanding energy ring
+            drawCircle(artCol.copy(alpha = 0.24f * frac * alphaScale), radius = activeSize * 0.64f, center = artCenter)
+            drawCircle(artCol.copy(alpha = 0.85f * frac * alphaScale), radius = activeSize * (0.55f + (1f - frac) * 0.9f), center = artCenter, style = Stroke(width = 3.8f))
+            drawSpriteCentered(
+                key = artSpec.assetKey,
+                center = artCenter,
+                widthPx = activeSize,
+                heightPx = activeSize,
+                rotationDeg = rotDeg,
+                alpha = (0.95f * (frac * 1.4f).coerceIn(0f, 1f)),
+                fallbackColor = artCol,
+                fallbackCircle = true
+            )
+        } else {
+            // Subtle floating companion artifact near Hero's shoulder when equipped & ready/recharging
+            val orbitX = px + cos(timeSec * 1.6f + 2.4f) * 46f
+            val orbitY = py - 30f + sin(timeSec * 2.8f) * 6f
+            drawCircle(artCol.copy(alpha = 0.20f * alphaScale), radius = 22f, center = Offset(orbitX, orbitY))
+            drawSpriteCentered(
+                key = artSpec.assetKey,
+                center = Offset(orbitX, orbitY),
+                widthPx = artSpec.gameplaySizePx,
+                heightPx = artSpec.gameplaySizePx,
+                alpha = 0.92f,
+                fallbackColor = artCol,
+                fallbackCircle = true
+            )
+        }
+
+        // LAYER 7: LINH SỦNG — Real Spirit Pet PNG smoothly following Hero with idle bob & cast flash!
+        val petSpec = loadout.spiritPet
+        val bob = sin(timeSec * 6.0f) * 4.5f
+        val petCenter = Offset(engine.petX, engine.petY + bob)
+        val castBoost = if (engine.petAttackFlashTimer > 0f) 1.18f else 1.0f
+        // Grounded shadow beneath Spirit Pet
+        drawOval(
+            color = DropShadowColor,
+            topLeft = Offset(petCenter.x - 18f, petCenter.y + petSpec.gameplaySizePx * 0.36f),
+            size = Size(36f, 11f)
+        )
+        if (engine.petAttackFlashTimer > 0f) {
+            drawCircle(petSpec.accentColor.copy(alpha = 0.38f), radius = petSpec.gameplaySizePx * 0.56f, center = petCenter)
+        }
+        drawSpriteCentered(
+            key = petSpec.assetKey,
+            center = petCenter,
+            widthPx = petSpec.gameplaySizePx * castBoost,
+            heightPx = petSpec.gameplaySizePx * castBoost,
+            flipX = engine.petFacingLeft,
+            alpha = 0.98f,
+            fallbackColor = petSpec.accentColor,
+            fallbackCircle = true
+        )
     }
 
     private fun DrawScope.drawEnemyAreaZone(dz: DangerZoneEntity, timeSec: Float) {

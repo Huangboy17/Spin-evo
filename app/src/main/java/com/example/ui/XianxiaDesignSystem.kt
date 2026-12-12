@@ -207,6 +207,103 @@ object XianxiaExpansionArtResolver {
 }
 
 /**
+ * Clean vector silhouettes for the 6 Equipment Slots when empty (Sword, Robe, Belt, Boots, Ring, Jade Pendant).
+ * Subtle contrast so empty slots stay unmistakable without competing with real equipped artifacts.
+ */
+@Composable
+fun EquipmentSlotSilhouette(
+    slot: EquipmentSlot,
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        val stroke = Stroke(width = (w * 0.085f).coerceAtLeast(1.4f))
+
+        when (slot) {
+            EquipmentSlot.WEAPON -> {
+                // Diagonal Xianxia Flying Sword silhouette
+                val blade = Path().apply {
+                    moveTo(w * 0.84f, h * 0.14f)
+                    lineTo(w * 0.66f, h * 0.18f)
+                    lineTo(w * 0.30f, h * 0.58f)
+                    lineTo(w * 0.42f, h * 0.70f)
+                    lineTo(w * 0.80f, h * 0.32f)
+                    close()
+                }
+                drawPath(blade, tint)
+                drawLine(tint, Offset(w * 0.24f, h * 0.52f), Offset(w * 0.48f, h * 0.76f), strokeWidth = w * 0.11f)
+                drawLine(tint, Offset(w * 0.32f, h * 0.68f), Offset(w * 0.18f, h * 0.84f), strokeWidth = w * 0.10f)
+            }
+            EquipmentSlot.SPIRIT_TALISMAN -> {
+                // Tiên Y / Immortal Robe silhouette
+                val robe = Path().apply {
+                    moveTo(w * 0.36f, h * 0.14f)
+                    lineTo(w * 0.64f, h * 0.14f)
+                    lineTo(w * 0.90f, h * 0.36f)
+                    lineTo(w * 0.76f, h * 0.52f)
+                    lineTo(w * 0.68f, h * 0.44f)
+                    lineTo(w * 0.74f, h * 0.88f)
+                    lineTo(w * 0.26f, h * 0.88f)
+                    lineTo(w * 0.32f, h * 0.44f)
+                    lineTo(w * 0.24f, h * 0.52f)
+                    lineTo(w * 0.10f, h * 0.36f)
+                    close()
+                }
+                drawPath(robe, tint)
+            }
+            EquipmentSlot.BRACELET -> {
+                // Càn Khôn Đái (Waist Sash / Belt with central jade buckle)
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.10f, h * 0.36f),
+                    size = Size(w * 0.80f, h * 0.26f),
+                    cornerRadius = CornerRadius(h * 0.10f, h * 0.10f)
+                )
+                drawCircle(Color(0xFF14111E), radius = h * 0.17f, center = Offset(cx, cy))
+                drawCircle(tint, radius = h * 0.17f, center = Offset(cx, cy), style = stroke)
+            }
+            EquipmentSlot.RING_RIGHT -> {
+                // Ngự Phong Hài (Cloud Boot silhouette)
+                val boot = Path().apply {
+                    moveTo(w * 0.34f, h * 0.16f)
+                    lineTo(w * 0.58f, h * 0.16f)
+                    lineTo(w * 0.58f, h * 0.56f)
+                    lineTo(w * 0.86f, h * 0.64f)
+                    lineTo(w * 0.86f, h * 0.82f)
+                    lineTo(w * 0.22f, h * 0.82f)
+                    lineTo(w * 0.28f, h * 0.54f)
+                    close()
+                }
+                drawPath(boot, tint)
+            }
+            EquipmentSlot.RING_LEFT -> {
+                // Tụ Linh Giới (Spirit Ring with top gem)
+                drawCircle(tint, radius = w * 0.28f, center = Offset(cx, h * 0.58f), style = Stroke(width = w * 0.12f))
+                val gem = Path().apply {
+                    moveTo(cx, h * 0.12f)
+                    lineTo(cx + w * 0.16f, h * 0.26f)
+                    lineTo(cx, h * 0.38f)
+                    lineTo(cx - w * 0.16f, h * 0.26f)
+                    close()
+                }
+                drawPath(gem, tint)
+            }
+            EquipmentSlot.JADE_PENDANT -> {
+                // Hộ Hồn Ngọc (Circular Jade Bi-Disc Pendant + tassel)
+                drawCircle(tint, radius = w * 0.28f, center = Offset(cx, h * 0.44f), style = Stroke(width = w * 0.14f))
+                drawLine(tint, Offset(cx, h * 0.72f), Offset(cx, h * 0.90f), strokeWidth = w * 0.08f)
+                drawLine(tint, Offset(cx - w * 0.08f, h * 0.74f), Offset(cx - w * 0.12f, h * 0.88f), strokeWidth = w * 0.05f)
+                drawLine(tint, Offset(cx + w * 0.08f, h * 0.74f), Offset(cx + w * 0.12f, h * 0.88f), strokeWidth = w * 0.05f)
+            }
+        }
+    }
+}
+
+/**
  * Maps real SaveProfile cosmetic IDs (from ShopManager) to real AssetLoader hero skins.
  */
 data class HeroSkinSpec(
@@ -271,6 +368,16 @@ object DaoistTitleResolver {
         EquipmentSlot.SPIRIT_TALISMAN -> "Tiên Y / Linh Phù"
         EquipmentSlot.BRACELET -> "Càn Khôn Đái"
     }
+
+    /** Crisp 1-2 word non-truncating Vietnamese labels for empty equipment slots. */
+    fun shortSlotLabel(slot: EquipmentSlot): String = when (slot) {
+        EquipmentSlot.WEAPON -> "Kiếm"
+        EquipmentSlot.SPIRIT_TALISMAN -> "Tiên Y"
+        EquipmentSlot.BRACELET -> "Đai"
+        EquipmentSlot.RING_RIGHT -> "Giày"
+        EquipmentSlot.RING_LEFT -> "Nhẫn"
+        EquipmentSlot.JADE_PENDANT -> "Ngọc"
+    }
 }
 
 /**
@@ -289,6 +396,7 @@ fun XianxiaItemFrame(
     selected: Boolean = false,
     showEmptyGlow: Boolean = false,
     animateHighTier: Boolean = true,
+    emptySlotType: EquipmentSlot? = null,
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -378,11 +486,33 @@ fun XianxiaItemFrame(
                 fallbackLabel = fallbackLabel.take(2),
                 modifier = Modifier.size(size * 0.72f)
             )
+        } else if (emptySlotType != null) {
+            // Subtle translucent equipment silhouette + crisp short non-truncated label
+            androidx.compose.foundation.layout.Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+                modifier = Modifier.fillMaxSize().padding(vertical = 4.dp, horizontal = 2.dp)
+            ) {
+                EquipmentSlotSilhouette(
+                    slot = emptySlotType,
+                    tint = Color(0xFF9EA6BE).copy(alpha = 0.50f),
+                    modifier = Modifier.size(size * 0.44f)
+                )
+                Text(
+                    text = DaoistTitleResolver.shortSlotLabel(emptySlotType),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, fontWeight = FontWeight.SemiBold),
+                    color = Color(0xFFB5BCD2).copy(alpha = 0.72f),
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
         } else {
             Text(
                 text = fallbackLabel,
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
-                color = XianxiaPalette.Muted.copy(alpha = 0.65f)
+                color = XianxiaPalette.Muted.copy(alpha = 0.72f),
+                maxLines = 1,
+                softWrap = false
             )
         }
 

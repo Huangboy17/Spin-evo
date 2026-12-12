@@ -184,7 +184,9 @@ object ManhuaActorRenderer {
         timeSec: Float,
         realm: CultivationRealmState = CultivationRealmRegistry.forLevel(cosmetic.requiredLevel),
         isMoving: Boolean = false,
-        reviveAuraTimer: Float = 0f
+        reviveAuraTimer: Float = 0f,
+        skinIdleKey: String = AssetLoader.KEY_HERO,
+        skinWalkKey: String = AssetLoader.KEY_HERO_WALK
     ) {
         val alpha = if (invulnFlash && ((timeSec * 20f).toInt() % 2 == 0)) 0.55f else 1f
         // Original hero sprite faces RIGHT; flip horizontally when moving/facing LEFT
@@ -283,10 +285,11 @@ object ManhuaActorRenderer {
             )
         }
 
-        // 3. Hero Sprite (alternating hero.png <-> hero_walk.png when moving)
-        val useWalkFrame = isMoving && (((moveAnimPhase * 0.85f).toInt() and 1) == 1) &&
-            AssetLoader.get(AssetLoader.KEY_HERO_WALK) != null
-        val heroKey = if (useWalkFrame) AssetLoader.KEY_HERO_WALK else AssetLoader.KEY_HERO
+        // 3. Hero Sprite (respects equipped cosmetic skin + alternating walk frame when moving!)
+        val hasWalkVariant = skinWalkKey != skinIdleKey && AssetLoader.get(skinWalkKey) != null
+        val useWalkFrame = isMoving && hasWalkVariant && (((moveAnimPhase * 0.85f).toInt() and 1) == 1)
+        val resolvedIdleKey = if (AssetLoader.get(skinIdleKey) != null) skinIdleKey else AssetLoader.KEY_HERO
+        val heroKey = if (useWalkFrame) skinWalkKey else resolvedIdleKey
 
         drawSpriteCentered(
             key = heroKey,

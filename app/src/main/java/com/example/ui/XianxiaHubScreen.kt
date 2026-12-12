@@ -92,9 +92,9 @@ import com.example.game.meta.ItemQuality
 import kotlin.math.roundToInt
 
 enum class XianxiaHubTab(val index: Int, val label: String, val icon: ImageVector) {
-    TANG_BAO_CAC(0, "Tàng Bảo Các", Icons.Rounded.Storefront),
+    TANG_BAO_CAC(0, "Bảo Các", Icons.Rounded.Storefront),
     DONG_PHU(1, "Động Phủ", Icons.Rounded.Castle),
-    LICH_LUYEN(2, "Lịch Luyện", Icons.Rounded.LocalFireDepartment),
+    LICH_LUYEN(2, "Luyện", Icons.Rounded.LocalFireDepartment),
     TU_DAO(3, "Tu Đạo", Icons.Rounded.AutoAwesome),
     TONG_MON(4, "Tông Môn", Icons.Rounded.Groups)
 }
@@ -262,50 +262,62 @@ fun XianxiaHubScreen(
                     }
                 }
 
-                // === SLEEK 5-TAB NAVIGATION DOCK ===
+                // === SLEEK 5-TAB NAVIGATION DOCK (Unified Real Xianxia PNG Artwork Icons + Clear Short Labels!) ===
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
-                    color = Color(0xEE130F1B),
-                    border = BorderStroke(1.2.dp, XianxiaPalette.Gold.copy(alpha = 0.55f))
+                    color = Color(0xF2120E1A),
+                    border = BorderStroke(1.2.dp, XianxiaPalette.Gold.copy(alpha = 0.60f))
                 ) {
+                    val activeHeroSkinKey = HeroCosmeticRegistry.resolveActiveSkin(profile).assetKey
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 3.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly
                     ) {
                         XianxiaHubTab.entries.forEach { tab ->
                             val selected = tab == activeTab
+                            val tabAssetKey = when (tab) {
+                                XianxiaHubTab.TANG_BAO_CAC -> AssetLoader.resolveKeyOrFallback(AssetLoader.KEY_NAV_SHOP, AssetLoader.KEY_CHEST_OPEN)
+                                XianxiaHubTab.DONG_PHU -> AssetLoader.resolveKeyOrFallback(AssetLoader.KEY_NAV_ABODE, activeHeroSkinKey)
+                                XianxiaHubTab.LICH_LUYEN -> AssetLoader.resolveKeyOrFallback(
+                                    AssetLoader.KEY_NAV_BATTLE,
+                                    AssetLoader.weaponKey(com.example.game.data.WeaponId.THANH_PHONG_KIEM, evolved = true)
+                                )
+                                XianxiaHubTab.TU_DAO -> AssetLoader.resolveKeyOrFallback(AssetLoader.KEY_NAV_CULTIVATE, XianxiaExpansionArtResolver.linhDanKey())
+                                XianxiaHubTab.TONG_MON -> AssetLoader.resolveKeyOrFallback(AssetLoader.KEY_NAV_SECT, AssetLoader.KEY_ART_DONG_HOANG)
+                            }
                             Surface(
                                 onClick = { activeTabOrdinal = tab.ordinal },
                                 shape = RoundedCornerShape(12.dp),
                                 color = if (selected) XianxiaPalette.Gold.copy(alpha = 0.22f) else Color.Transparent,
-                                border = if (selected) BorderStroke(1.1.dp, XianxiaPalette.Gold) else null,
+                                border = if (selected) BorderStroke(1.2.dp, XianxiaPalette.Gold) else null,
                                 modifier = Modifier.weight(1f).testTag("hub_tab_${tab.name}")
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp),
-                                    horizontalArrangement = Arrangement.Center,
-                                    verticalAlignment = Alignment.CenterVertically
+                                Column(
+                                    modifier = Modifier.padding(vertical = 3.dp, horizontal = 2.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = tab.icon,
+                                    CachedAssetImage(
+                                        assetKey = tabAssetKey,
                                         contentDescription = tab.label,
-                                        tint = if (selected) XianxiaPalette.Gold else XianxiaPalette.Muted,
-                                        modifier = Modifier.size(17.dp)
+                                        fallbackColor = if (selected) XianxiaPalette.Gold else XianxiaPalette.Azure,
+                                        fallbackLabel = tab.label.take(2),
+                                        modifier = Modifier
+                                            .size(if (selected) 28.dp else 25.dp)
+                                            .alpha(if (selected) 1f else 0.78f)
                                     )
-                                    if (isLandscape || selected) {
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(
-                                            text = tab.label,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 10.sp,
-                                                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium
-                                            ),
-                                            color = if (selected) XianxiaPalette.Gold else XianxiaPalette.Muted,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
+                                    Text(
+                                        text = tab.label,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 10.sp,
+                                            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold
+                                        ),
+                                        color = if (selected) XianxiaPalette.Gold else Color(0xFFC2C8DC),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         }
@@ -423,8 +435,14 @@ private fun VisualXianxiaTopBar(
                         modifier = Modifier.size(16.dp)
                     )
                 }
-                CompactVisualBtn(onOpenSettings, XianxiaPalette.Silver) {
-                    Icon(Icons.Rounded.Settings, contentDescription = "Cài đặt", tint = XianxiaPalette.Silver, modifier = Modifier.size(16.dp))
+                CompactVisualBtn(onOpenSettings, XianxiaPalette.Gold) {
+                    CachedAssetImage(
+                        assetKey = AssetLoader.KEY_UI_SETTINGS,
+                        contentDescription = "Cài đặt",
+                        fallbackColor = XianxiaPalette.Gold,
+                        fallbackLabel = "⚙",
+                        modifier = Modifier.size(21.dp)
+                    )
                 }
             }
         }
@@ -666,6 +684,15 @@ private fun ScenicDungeonCard(
     val firstCleared = dungeon.id in profile.firstClearDungeonIds ||
         ((profile.dungeonRecords[dungeon.id]?.highestClearedDifficultyOrder ?: -1) >= 0)
     val selectedDiff = if (profile.selectedDungeonId == dungeon.id) profile.selectedDifficulty else DungeonDifficulty.NORMAL
+    val playerPower = remember(profile) { AccountStatsManager.computeCombatPower(profile.computeMetaBonuses(), profile.tuViLevel) }
+    val recPower = com.example.game.balance.CombatPowerManager.requirementFor(dungeon.id).recommendedFor(selectedDiff)
+    val readiness = com.example.game.balance.CombatPowerManager.evaluateReadiness(playerPower, dungeon.id, selectedDiff)
+    val readinessColor = when (readiness) {
+        com.example.game.balance.PowerReadinessTier.BELOW_MINIMUM -> XianxiaPalette.Crimson
+        com.example.game.balance.PowerReadinessTier.CHALLENGING -> XianxiaPalette.FlameOrange
+        com.example.game.balance.PowerReadinessTier.BALANCED -> XianxiaPalette.Jade
+        com.example.game.balance.PowerReadinessTier.DOMINANT -> XianxiaPalette.Gold
+    }
 
     Surface(
         modifier = modifier,
@@ -723,6 +750,14 @@ private fun ScenicDungeonCard(
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold),
                         color = dungeon.ambientAccentColor,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+                Surface(shape = RoundedCornerShape(50), color = Color(0xDD14101C), border = BorderStroke(1.dp, readinessColor)) {
+                    Text(
+                        "CL Đề Xuất: %,d • %s".format(recPower, readiness.label),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.ExtraBold),
+                        color = readinessColor,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                     )
                 }
                 if (!firstCleared && unlocked) {

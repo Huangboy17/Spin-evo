@@ -61,8 +61,8 @@ class AssetLoaderTest {
         assertNotNull(AssetLoader.get(AssetLoader.KEY_HERO_KIM_LONG))
         assertNotNull(AssetLoader.get(AssetLoader.KEY_SKIN_VAN_KIEM))
 
-        // Verify all 43 Visual-First Showcase & Cultivation expansion PNGs loaded cleanly (132 total PNGs!)
-        assertEquals(43, AssetLoader.optionalExpansionManifest.size)
+        // Verify all 58 Visual-First Showcase, Cultivation, Gear & Unified UI expansion PNGs loaded cleanly (147 total PNGs!)
+        assertEquals(58, AssetLoader.optionalExpansionManifest.size)
         for (entry in AssetLoader.optionalExpansionManifest) {
             assertNotNull("Expansion asset '${entry.key}' (${entry.assetPath}) should be loaded", AssetLoader.get(entry.key))
         }

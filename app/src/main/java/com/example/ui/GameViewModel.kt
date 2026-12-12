@@ -186,6 +186,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         saveManager.save(synced)
 
         val metaBonuses = _profile.value.computeMetaBonuses()
+        val charPower = com.example.game.balance.CombatPowerManager.computeTotalPower(metaBonuses, synced.tuViLevel)
+        val readiness = com.example.game.balance.CombatPowerManager.evaluateReadiness(charPower, dungeon.id, safeDiff)
+        if (readiness == com.example.game.balance.PowerReadinessTier.BELOW_MINIMUM) {
+            val recCp = com.example.game.balance.CombatPowerManager.requirementFor(dungeon.id).recommendedFor(safeDiff)
+            _statusMessage.value = "⚠ Chiến Lực ($charPower) thấp hơn đề xuất ($recCp) — quái và Boss sẽ cực kỳ nguy hiểm!"
+        }
         engine.startNewMatch(
             startingWeapon = metaBonuses.startingWeaponId,
             dungeon = dungeon,
@@ -562,6 +568,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (engine.activateDharmaForm()) {
             _hud.value = engine.buildHudSnapshot()
         }
+    }
+
+    fun cycleBattleSpeed() {
+        if (_screen.value != GameScreen.PLAYING) return
+        engine.cycleBattleSpeed()
+        _hud.value = engine.buildHudSnapshot()
     }
 
     fun equipItem(uid: String) {

@@ -1,10 +1,12 @@
 package com.example.game.stats
 
+import com.example.game.balance.CombatPowerManager
 import com.example.game.cultivation.DharmaFormId
 import com.example.game.cultivation.SpiritRootManager
 import com.example.game.data.PassiveId
 import com.example.game.data.PassiveRegistry
 import com.example.game.data.WeaponId
+import com.example.game.data.WeaponRegistry
 import com.example.game.meta.EquipmentSpecialEffect
 import com.example.game.meta.MetaStatBonuses
 import kotlin.math.max
@@ -47,6 +49,11 @@ class CharacterStats {
     /** True during 8-second Pháp Tướng Thiên Địa transformation (x3 DMG, x1.5 Area, Invulnerable). */
     var dharmaActive: Boolean = false
 
+    /** Bounded non-circular PowerRatio scaling factor (0.45x..1.75x) from CombatPower vs Dungeon Recommended CP. */
+    var dungeonPowerMultiplier: Float = 1.0f
+
+    private var cachedPassiveLevels: Map<PassiveId, Int> = emptyMap()
+
     var maxHp: Float = BASE_MAX_HP
         private set
     var currentHp: Float = BASE_MAX_HP
@@ -83,6 +90,8 @@ class CharacterStats {
     fun resetToBase(bonuses: MetaStatBonuses = MetaStatBonuses.EMPTY) {
         metaBonuses = bonuses
         dharmaActive = false
+        dungeonPowerMultiplier = 1.0f
+        cachedPassiveLevels = emptyMap()
         characterLevel = 1
         phaGioiTier = 0
         maxHp = BASE_MAX_HP
@@ -111,6 +120,7 @@ class CharacterStats {
      * When Max HP increases, currentHp gains the exact Max HP increase delta.
      */
     fun recalculate(passiveLevels: Map<PassiveId, Int>, levelOverride: Int? = null) {
+        cachedPassiveLevels = passiveLevels
         if (levelOverride != null) {
             characterLevel = levelOverride.coerceAtLeast(1)
         }
@@ -154,9 +164,17 @@ class CharacterStats {
     fun weaponRootMultiplier(weaponId: WeaponId): Float =
         1.0f + SpiritRootManager.weaponElementalDamageBonus(weaponId, metaBonuses.spiritRoots)
 
+    /** Paired Passive synergy bonus (+5% per level of the weapon's paired passive, max +25%). */
+    fun weaponSynergyMultiplier(weaponId: WeaponId): Float {
+        val pairedId = WeaponRegistry.get(weaponId).pairedPassiveId
+        val pairedLv = cachedPassiveLevels[pairedId] ?: 0
+        return CombatPowerManager.computePairedPassiveSynergy(pairedLv)
+    }
+
     fun finalDamage(baseDamage: Float): Float {
+        val effectiveDmgMult = CombatPowerManager.applyDamageDiminishingReturns(damageMultiplier)
         val dharmaMult = if (dharmaActive) DharmaFormId.DAMAGE_MULTIPLIER else 1.0f
-        return baseDamage * damageMultiplier * dharmaMult
+        return baseDamage * effectiveDmgMult * dungeonPowerMultiplier * dharmaMult
     }
 
     fun finalArea(baseArea: Float): Float {

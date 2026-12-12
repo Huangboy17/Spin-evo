@@ -276,6 +276,27 @@ data class EquipmentInstance(
     val assetKey: String
         get() = when {
             weaponId != null -> AssetLoader.weaponKey(weaponId, evolved = quality == ItemQuality.MYTHIC || enhanceLevel >= 10)
+            slot == EquipmentSlot.SPIRIT_TALISMAN -> {
+                val highTier = quality.rank >= ItemQuality.EPIC.rank || enhanceLevel >= 6 || templateId == "acc_talisman_thai_cuc"
+                AssetLoader.resolveKeyOrFallback(
+                    if (highTier) AssetLoader.KEY_GEAR_ROBE_2 else AssetLoader.KEY_GEAR_ROBE_1,
+                    templateId
+                )
+            }
+            slot == EquipmentSlot.BRACELET -> {
+                val highTier = quality.rank >= ItemQuality.EPIC.rank || enhanceLevel >= 6 || templateId == "acc_bracelet_kim_cuong"
+                AssetLoader.resolveKeyOrFallback(
+                    if (highTier) AssetLoader.KEY_GEAR_BELT_2 else AssetLoader.KEY_GEAR_BELT_1,
+                    templateId
+                )
+            }
+            slot == EquipmentSlot.RING_RIGHT -> {
+                val highTier = quality.rank >= ItemQuality.EPIC.rank || enhanceLevel >= 6
+                AssetLoader.resolveKeyOrFallback(
+                    if (highTier) AssetLoader.KEY_GEAR_BOOTS_2 else AssetLoader.KEY_GEAR_BOOTS_1,
+                    templateId
+                )
+            }
             slot.isAccessory -> templateId
             else -> AssetLoader.KEY_EXP_3
         }

@@ -29,7 +29,9 @@ data class MetaStatBonuses(
     val equippedArtifact: SupremeArtifactId = SupremeArtifactId.DONG_HOANG_CHUNG,
     val equippedDharma: DharmaFormId = DharmaFormId.KIEM_TIEN_PHAP_TUONG,
     val spiritRoots: Map<SpiritRootId, Int> = emptyMap(),
-    val contactDamageReduction: Float = 0f
+    val contactDamageReduction: Float = 0f,
+    val equippedCosmeticId: String? = null,
+    val unlockedCosmetics: Set<String> = emptySet()
 ) {
     companion object {
         val EMPTY = MetaStatBonuses()
@@ -145,7 +147,9 @@ object AccountStatsManager {
         spiritPetTier: SpiritPetTier? = null,
         equippedArtifact: SupremeArtifactId = SupremeArtifactId.DONG_HOANG_CHUNG,
         equippedDharma: DharmaFormId = DharmaFormId.KIEM_TIEN_PHAP_TUONG,
-        spiritRoots: Map<SpiritRootId, Int> = emptyMap()
+        spiritRoots: Map<SpiritRootId, Int> = emptyMap(),
+        equippedCosmeticId: String? = null,
+        unlockedCosmetics: Set<String> = emptySet()
     ): MetaStatBonuses {
         // Use Tu Vi base stats when Xianxia v4 profile passes tuViLevel; fallback to legacy accountLevel in old tests
         var total = if (tuViLevel != null) {
@@ -239,27 +243,13 @@ object AccountStatsManager {
             equippedArtifact = equippedArtifact,
             equippedDharma = equippedDharma,
             spiritRoots = spiritRoots,
-            contactDamageReduction = contactDr
+            contactDamageReduction = contactDr,
+            equippedCosmeticId = equippedCosmeticId,
+            unlockedCosmetics = unlockedCosmetics
         )
     }
 
-    /** Readable Combat Power score for Character & Equipment comparison screens. */
-    fun computeCombatPower(meta: MetaStatBonuses, accountLevel: Int): Int {
-        val s = meta.stats
-        val score = 100f +
-            accountLevel * 12f +
-            s.flatHp * 1.4f +
-            s.hpPercent * 240f +
-            s.damagePercent * 520f +
-            s.armor * 22f +
-            s.critRate * 650f +
-            s.critDamage * 260f +
-            s.cdr * 580f +
-            s.areaPercent * 220f +
-            s.projectileSpeedPercent * 140f +
-            s.moveSpeedPercent * 180f +
-            s.hpRegenPerSec * 40f +
-            meta.activeEffects.size * 65f
-        return score.roundToInt()
-    }
+    /** Unified Combat Power score delegated to CombatPowerManager (Single Source of Truth!). */
+    fun computeCombatPower(meta: MetaStatBonuses, accountLevel: Int): Int =
+        com.example.game.balance.CombatPowerManager.computeTotalPower(meta, accountLevel)
 }

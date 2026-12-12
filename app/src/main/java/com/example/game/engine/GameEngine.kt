@@ -1,6 +1,8 @@
 package com.example.game.engine
 
 import androidx.compose.ui.graphics.Color
+import com.example.game.balance.BattleSpeedOption
+import com.example.game.balance.CombatPowerManager
 import com.example.game.core.BossHudUi
 import com.example.game.core.ChestReward
 import com.example.game.core.CosmeticTier
@@ -29,6 +31,8 @@ import com.example.game.dungeon.DungeonDifficulty
 import com.example.game.dungeon.DungeonManager
 import com.example.game.dungeon.DungeonRegistry
 import com.example.game.meta.MetaStatBonuses
+import com.example.game.render.ResolvedVisualLoadout
+import com.example.game.render.VisualObjectRegistry
 import com.example.game.stats.CharacterStats
 import com.example.game.systems.ChestManager
 import com.example.game.systems.EnemyEntity
@@ -103,6 +107,8 @@ class GameEngine(
         private set
     var isPaused: Boolean = false
         private set
+    var battleSpeed: BattleSpeedOption = BattleSpeedOption.X1
+        private set
     private var matchEndedFired: Boolean = false
 
     // Active Xianxia Combat Pillars (Chí Bảo, Pháp Tướng Thiên Địa, Linh Sủng, Tọa Kỵ, Tiên Dực)
@@ -116,7 +122,19 @@ class GameEngine(
         private set
     var activeDharma: DharmaFormId = DharmaFormId.KIEM_TIEN_PHAP_TUONG
         private set
+    var visualLoadout: ResolvedVisualLoadout = VisualObjectRegistry.resolveLoadout(
+        equippedCosmeticId = null,
+        unlockedCosmetics = emptySet(),
+        mountTier = MountTier.THANH_TRUC_PHI_KIEM,
+        wingHaloTier = WingHaloTier.THANH_QUANG_HOAN,
+        spiritPetTier = SpiritPetTier.THANH_HO,
+        equippedArtifact = SupremeArtifactId.DONG_HOANG_CHUNG,
+        equippedDharma = DharmaFormId.KIEM_TIEN_PHAP_TUONG
+    )
+        private set
     var artifactCooldownSec: Float = 0f
+        private set
+    var artifactActiveVisualTimer: Float = 0f
         private set
     var daoVan: Float = 0f
         private set
@@ -125,6 +143,10 @@ class GameEngine(
     var petX: Float = GameConfig.ARENA_WIDTH * 0.5f + 46f
         private set
     var petY: Float = GameConfig.ARENA_HEIGHT * 0.5f - 28f
+        private set
+    var petFacingLeft: Boolean = false
+        private set
+    var petAttackFlashTimer: Float = 0f
         private set
     private var petOrbitAngle: Float = 0f
     private var petAttackTimer: Float = 1.2f
@@ -173,6 +195,10 @@ class GameEngine(
 
         player.reset()
         stats.resetToBase(metaBonuses)
+        if (metaBonuses != MetaStatBonuses.EMPTY) {
+            val charPower = CombatPowerManager.computeTotalPower(metaBonuses)
+            stats.dungeonPowerMultiplier = CombatPowerManager.computeCharacterPowerMultiplier(charPower, dungeon.id, difficulty)
+        }
         weaponManager.reset(startingWeapon)
         passiveManager.reset()
         levelUpManager.reset()
@@ -195,10 +221,22 @@ class GameEngine(
         activeSpiritPetTier = metaBonuses.spiritPetTier
         activeArtifact = metaBonuses.equippedArtifact
         activeDharma = metaBonuses.equippedDharma
+        visualLoadout = VisualObjectRegistry.resolveLoadout(
+            equippedCosmeticId = metaBonuses.equippedCosmeticId,
+            unlockedCosmetics = metaBonuses.unlockedCosmetics,
+            mountTier = activeMountTier,
+            wingHaloTier = activeWingHaloTier,
+            spiritPetTier = activeSpiritPetTier,
+            equippedArtifact = activeArtifact,
+            equippedDharma = activeDharma
+        )
         artifactCooldownSec = 0f
+        artifactActiveVisualTimer = 0f
         daoVan = 0f
         dharmaActiveTimer = 0f
         petOrbitAngle = 0f
+        petFacingLeft = false
+        petAttackFlashTimer = 0f
         petAttackTimer = activeSpiritPetTier.attackIntervalSec * 0.6f
         petX = player.position.x + 48f
         petY = player.position.y - 26f
@@ -220,6 +258,16 @@ class GameEngine(
     fun setPaused(paused: Boolean) {
         isPaused = paused
         if (paused) releaseJoystick()
+    }
+
+    fun setBattleSpeed(speed: BattleSpeedOption) {
+        battleSpeed = speed
+    }
+
+    fun cycleBattleSpeed(): BattleSpeedOption {
+        battleSpeed = battleSpeed.next()
+        showBanner("TỐC ĐỘ TRẬN ĐẤU: ${battleSpeed.label}", 1.4f)
+        return battleSpeed
     }
 
     fun setJoystickInput(dx: Float, dy: Float) {
@@ -370,6 +418,8 @@ class GameEngine(
 
     /**
      * Single fixed-dt simulation step (called at 60 FPS from GameArenaScreen).
+     * Uses safe sub-stepping at 1.5x / 2x speed so collisions, cooldowns, wave spawns,
+     * and Boss mechanics stay 100% deterministic with zero tunneling!
      */
     fun step(rawDt: Float) {
         if (!player.isAlive && !isAwaitingReviveDecision && !matchEndedFired) {
@@ -379,7 +429,23 @@ class GameEngine(
         // Strict Pause Invariant: never move enemies, tick timers, or attack while frozen!
         if (isSimulationFrozen) return
 
-        val dt = rawDt.coerceIn(0.0001f, 0.05f)
+        val clampedRawDt = rawDt.coerceIn(0.0001f, 0.05f)
+        val totalScaledDt = clampedRawDt * battleSpeed.multiplier
+        val maxSubStep = 0.025f
+        val subSteps = kotlin.math.ceil((totalScaledDt / maxSubStep).toDouble()).toInt().coerceIn(1, 4)
+        val subDt = totalScaledDt / subSteps
+
+        for (i in 0 until subSteps) {
+            if (isSimulationFrozen || matchEndedFired) break
+            if (!player.isAlive && !isAwaitingReviveDecision) {
+                finishMatch(victory = false)
+                break
+            }
+            stepSingleSubstep(subDt)
+        }
+    }
+
+    private fun stepSingleSubstep(dt: Float) {
         elapsedMatchSec += dt
         if (reviveAuraTimer > 0f) {
             reviveAuraTimer = (reviveAuraTimer - dt).coerceAtLeast(0f)
@@ -490,6 +556,9 @@ class GameEngine(
         )
         if (stats.currentHp <= 0f) {
             player.isAlive = false
+            dharmaActiveTimer = 0f
+            stats.dharmaActive = false
+            artifactActiveVisualTimer = 0f
             releaseJoystick()
             sound.play(SoundEffect.GAME_OVER)
             if (revivesRemaining > 0) {
@@ -593,6 +662,7 @@ class GameEngine(
         if (!player.isAlive || isSimulationFrozen || artifactCooldownSec > 0f) return false
         val art = activeArtifact
         artifactCooldownSec = art.cooldownSec
+        artifactActiveVisualTimer = 2.4f
         val px = player.position.x
         val py = player.position.y
         sound.play(SoundEffect.WEAPON_EVOLVE)
@@ -705,6 +775,12 @@ class GameEngine(
         if (artifactCooldownSec > 0f) {
             artifactCooldownSec = (artifactCooldownSec - dt).coerceAtLeast(0f)
         }
+        if (artifactActiveVisualTimer > 0f) {
+            artifactActiveVisualTimer = (artifactActiveVisualTimer - dt).coerceAtLeast(0f)
+        }
+        if (petAttackFlashTimer > 0f) {
+            petAttackFlashTimer = (petAttackFlashTimer - dt).coerceAtLeast(0f)
+        }
         if (dharmaActiveTimer > 0f) {
             dharmaActiveTimer = (dharmaActiveTimer - dt).coerceAtLeast(0f)
             if (dharmaActiveTimer <= 0f) {
@@ -713,12 +789,17 @@ class GameEngine(
             }
         }
 
-        // Linh Sủng (Spirit Pet) smooth orbit beside Hero + periodic auto spirit bolt
-        petOrbitAngle = (petOrbitAngle + dt * 2.1f) % (2f * PI.toFloat())
-        val targetPetX = player.position.x + cos(petOrbitAngle) * 52f
-        val targetPetY = player.position.y + sin(petOrbitAngle) * 34f - 14f
-        petX += (targetPetX - petX) * (dt * 7f).coerceIn(0f, 1f)
-        petY += (targetPetY - petY) * (dt * 7f).coerceIn(0f, 1f)
+        // Linh Sủng (Spirit Pet) smooth spring-follow beside Hero + periodic auto spirit bolt
+        petOrbitAngle = (petOrbitAngle + dt * 1.95f) % (2f * PI.toFloat())
+        val targetPetX = player.position.x + cos(petOrbitAngle) * 58f
+        val targetPetY = player.position.y + sin(petOrbitAngle) * 38f - 16f
+        val stepDx = (targetPetX - petX) * (dt * 6.5f).coerceIn(0f, 1f)
+        val stepDy = (targetPetY - petY) * (dt * 6.5f).coerceIn(0f, 1f)
+        if (kotlin.math.abs(stepDx) > 0.15f) {
+            petFacingLeft = stepDx < 0f
+        }
+        petX += stepDx
+        petY += stepDy
 
         petAttackTimer -= dt
         if (petAttackTimer <= 0f) {
@@ -736,6 +817,8 @@ class GameEngine(
                 }
             }
             if (nearest != null) {
+                petFacingLeft = nearest.x < petX
+                petAttackFlashTimer = 0.28f
                 val p = pools.acquireProjectile()
                 if (p != null) {
                     val ang = atan2(nearest.y - petY, nearest.x - petX)
@@ -1108,7 +1191,8 @@ class GameEngine(
             artifactMaxCooldownSec = activeArtifact.cooldownSec,
             dharmaId = activeDharma,
             daoVanProgress = daoVan,
-            dharmaActiveRemainingSec = dharmaActiveTimer
+            dharmaActiveRemainingSec = dharmaActiveTimer,
+            battleSpeed = battleSpeed
         )
     }
 }

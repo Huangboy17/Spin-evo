@@ -218,6 +218,23 @@ object AssetLoader {
     const val KEY_ROOT_PHONG = "root_phong"
     const val KEY_ROOT_LOI = "root_loi"
     const val KEY_ROOT_BANG = "root_bang"
+    // Dedicated Equipment Gear (6): assets/gear/
+    const val KEY_GEAR_ROBE_1 = "gear_robe_1"
+    const val KEY_GEAR_ROBE_2 = "gear_robe_2"
+    const val KEY_GEAR_BELT_1 = "gear_belt_1"
+    const val KEY_GEAR_BELT_2 = "gear_belt_2"
+    const val KEY_GEAR_BOOTS_1 = "gear_boots_1"
+    const val KEY_GEAR_BOOTS_2 = "gear_boots_2"
+    // Unified Xianxia Navigation & HUD Icons (9): assets/ui/
+    const val KEY_NAV_SHOP = "nav_shop"
+    const val KEY_NAV_ABODE = "nav_abode"
+    const val KEY_NAV_BATTLE = "nav_battle"
+    const val KEY_NAV_CULTIVATE = "nav_cultivate"
+    const val KEY_NAV_SECT = "nav_sect"
+    const val KEY_UI_COMBAT_POWER = "ui_combat_power"
+    const val KEY_UI_BAG = "ui_bag"
+    const val KEY_UI_SPEED = "ui_speed"
+    const val KEY_UI_SETTINGS = "ui_settings"
 
     val optionalExpansionManifest: List<AssetEntry> = listOf(
         AssetEntry(KEY_MOUNT_1, "assets/mounts/mount_1_sword.png"),
@@ -262,7 +279,22 @@ object AssetLoader {
         AssetEntry(KEY_ROOT_THO, "assets/roots/root_tho.png"),
         AssetEntry(KEY_ROOT_PHONG, "assets/roots/root_phong.png"),
         AssetEntry(KEY_ROOT_LOI, "assets/roots/root_loi.png"),
-        AssetEntry(KEY_ROOT_BANG, "assets/roots/root_bang.png")
+        AssetEntry(KEY_ROOT_BANG, "assets/roots/root_bang.png"),
+        AssetEntry(KEY_GEAR_ROBE_1, "assets/gear/gear_robe_1.png"),
+        AssetEntry(KEY_GEAR_ROBE_2, "assets/gear/gear_robe_2.png"),
+        AssetEntry(KEY_GEAR_BELT_1, "assets/gear/gear_belt_1.png"),
+        AssetEntry(KEY_GEAR_BELT_2, "assets/gear/gear_belt_2.png"),
+        AssetEntry(KEY_GEAR_BOOTS_1, "assets/gear/gear_boots_1.png"),
+        AssetEntry(KEY_GEAR_BOOTS_2, "assets/gear/gear_boots_2.png"),
+        AssetEntry(KEY_NAV_SHOP, "assets/ui/nav_shop.png"),
+        AssetEntry(KEY_NAV_ABODE, "assets/ui/nav_abode.png"),
+        AssetEntry(KEY_NAV_BATTLE, "assets/ui/nav_battle.png"),
+        AssetEntry(KEY_NAV_CULTIVATE, "assets/ui/nav_cultivate.png"),
+        AssetEntry(KEY_NAV_SECT, "assets/ui/nav_sect.png"),
+        AssetEntry(KEY_UI_COMBAT_POWER, "assets/ui/ui_combat_power.png"),
+        AssetEntry(KEY_UI_BAG, "assets/ui/ui_bag.png"),
+        AssetEntry(KEY_UI_SPEED, "assets/ui/ui_speed.png"),
+        AssetEntry(KEY_UI_SETTINGS, "assets/ui/ui_settings.png")
     )
 
     /** Returns [preferredKey] if loaded in RAM, otherwise cleanly falls back to [fallbackKey]. */

@@ -275,7 +275,8 @@ data class HudSnapshot(
     val artifactMaxCooldownSec: Float = SupremeArtifactId.DONG_HOANG_CHUNG.cooldownSec,
     val dharmaId: DharmaFormId = DharmaFormId.KIEM_TIEN_PHAP_TUONG,
     val daoVanProgress: Float = 0f,
-    val dharmaActiveRemainingSec: Float = 0f
+    val dharmaActiveRemainingSec: Float = 0f,
+    val battleSpeed: com.example.game.balance.BattleSpeedOption = com.example.game.balance.BattleSpeedOption.X1
 )
 
 data class MatchSummary(
@@ -387,7 +388,9 @@ data class SaveProfile(
             spiritPetTier = SpiritPetTier.forTier(spiritPetTier),
             equippedArtifact = equippedArtifact,
             equippedDharma = equippedDharma,
-            spiritRoots = spiritRoots
+            spiritRoots = spiritRoots,
+            equippedCosmeticId = equippedCosmeticId,
+            unlockedCosmetics = unlockedCosmetics
         )
 }
 

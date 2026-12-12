@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,11 +32,10 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Checkroom
 import androidx.compose.material.icons.rounded.Close
@@ -67,17 +65,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.game.assets.AssetLoader
@@ -92,6 +98,7 @@ import com.example.game.cultivation.WingHaloTier
 import com.example.game.meta.AccountStatsManager
 import com.example.game.meta.EquipmentInstance
 import com.example.game.meta.EquipmentSlot
+import com.example.game.render.VisualObjectRegistry
 import com.example.game.stats.CharacterStats
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -99,20 +106,24 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-enum class ShowcasePose(val label: String, val scale: Float, val floatAmp: Float) {
-    MAJESTIC("Uy Nghi", 1.0f, 5f),
-    SWORD_STANCE("Ngự Kiếm", 1.06f, 9f),
-    MEDITATION("Thiền Định", 0.96f, 12f)
-}
-
-enum class ShowcasePhotoLayout(val label: String) {
-    FULL_PROFILE("Toàn Cảnh 16:9"),
-    CINEMATIC_PORTRAIT("Chân Dung")
+enum class ShowcasePose(val label: String, val scale: Float, val floatAmp: Float, val tiltDeg: Float) {
+    SWORD_EMPEROR("Ngự Kiếm", 1.04f, 6f, 0f),
+    IMMORTAL_MAJESTY("Tiên Đế", 1.08f, 4f, -1.5f),
+    MEDITATION("Thiền Định", 0.98f, 10f, 0f)
 }
 
 /**
- * Premium Visual-First MMORPG Character Showcase & Photo Capture/Share Stage (Section 4).
- * Can be embedded directly as the Hero Showcase inside Động Phủ OR opened full-screen.
+ * THIÊN CUNG BẢO ĐIỆN — IMMORTAL EMPEROR CHARACTER SHOWCASE
+ *
+ * Default view immediately upon opening Động Phủ / Nhân Vật (ZERO extra "Show Nhân Vật" step!):
+ * - Full-bleed single unified celestial painting (zero dashboard tables or text boxes!).
+ * - Monumental Hero occupying 55–68% of viewport height at center stage.
+ * - Towering translucent Pháp Tướng Thiên Địa Deity + spread Tiên Dực / rotating Đạo Hoàn behind Hero.
+ * - Large real Tọa Kỵ hovering beneath Hero's feet on a 2.5D glowing Bagua formation.
+ * - Large real Linh Sủng + floating Bản Mệnh Khí + floating Tiên Thiên Chí Bảo surrounding Hero.
+ * - Curved celestial arc of 6 equipped gear relics on the left (zero grid boxes!).
+ * - Radiant Golden CHIẾN LỰC calligraphy plaque + 5 floating circular treasure orbs on the right.
+ * - Direct one-click Camera Capture button in the corner for clean borderless PNG Save & Share!
  */
 @Composable
 fun CharacterShowcaseStage(
@@ -129,19 +140,19 @@ fun CharacterShowcaseStage(
     onPhotoFeedback: (String) -> Unit = {},
     onClose: (() -> Unit)? = null
 ) {
-    var photoMode by remember { mutableStateOf(false) }
-    var backdropIdx by remember { mutableIntStateOf(0) }
+    var captureControlsOpen by remember { mutableStateOf(false) }
+    var backdropIdx by remember { mutableIntStateOf(5) } // Default: Thiên Cung Vàng Kim (Immortal Emperor Hall!)
     var poseIdx by remember { mutableIntStateOf(0) }
-    var showGear by remember { mutableStateOf(true) }
-    var showAura by remember { mutableStateOf(true) }
-    var photoLayout by remember { mutableStateOf(ShowcasePhotoLayout.FULL_PROFILE) }
+    var showGearArc by remember { mutableStateOf(true) }
+    var showAuraAndEffects by remember { mutableStateOf(true) }
+    var showIdentityPlaque by remember { mutableStateOf(true) }
     var inspectedGear by remember { mutableStateOf<EquipmentInstance?>(null) }
     var showStatsModal by remember { mutableStateOf(false) }
     var activePillarModal by remember { mutableStateOf<String?>(null) }
     var showSkinPicker by remember { mutableStateOf(false) }
 
-    if (photoMode) {
-        BackHandler { photoMode = false }
+    if (captureControlsOpen) {
+        BackHandler { captureControlsOpen = false }
     } else if (!embeddedInHub && onClose != null) {
         BackHandler { onClose() }
     }
@@ -154,7 +165,6 @@ fun CharacterShowcaseStage(
     val pose = ShowcasePose.entries[poseIdx % ShowcasePose.entries.size]
     val realm = remember(profile.tuViLevel) { TuViProgressionConfig.resolveRealm(profile.tuViLevel) }
     val title = remember(profile.tuViLevel, profile.unlockedAchievements) { DaoistTitleResolver.resolveBestTitle(profile) }
-    val skin = remember(profile.equippedCosmeticId, profile.unlockedCosmetics) { HeroCosmeticRegistry.resolveActiveSkin(profile) }
     val meta = remember(profile) { profile.computeMetaBonuses() }
     val combatPower = remember(meta, profile.tuViLevel) { AccountStatsManager.computeCombatPower(meta, profile.tuViLevel) }
     val equippedWeapon = remember(profile) { profile.resolveEquippedWeapon() }
@@ -162,277 +172,670 @@ fun CharacterShowcaseStage(
     val mount = MountTier.forTier(profile.mountTier)
     val wing = WingHaloTier.forTier(profile.wingHaloTier)
     val pet = SpiritPetTier.forTier(profile.spiritPetTier)
+    val loadout = remember(
+        profile.equippedCosmeticId,
+        profile.unlockedCosmetics,
+        profile.mountTier,
+        profile.wingHaloTier,
+        profile.spiritPetTier,
+        profile.equippedArtifact,
+        profile.equippedDharma
+    ) {
+        VisualObjectRegistry.resolveLoadout(
+            equippedCosmeticId = profile.equippedCosmeticId,
+            unlockedCosmetics = profile.unlockedCosmetics,
+            mountTier = mount,
+            wingHaloTier = wing,
+            spiritPetTier = pet,
+            equippedArtifact = profile.equippedArtifact,
+            equippedDharma = profile.equippedDharma
+        )
+    }
 
-    val floatAnim = rememberInfiniteTransition(label = "hero_float").animateFloat(
+    // Single lightweight shared infinite transition for silky 60fps floating motion
+    val infinite = rememberInfiniteTransition(label = "emperor_stage")
+    val floatAnim by infinite.animateFloat(
         initialValue = -1f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(2200, easing = LinearEasing), RepeatMode.Reverse),
-        label = "bob"
-    ).value
+        animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing), RepeatMode.Reverse),
+        label = "float"
+    )
+    val slowSpin by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(28_000, easing = LinearEasing)),
+        label = "spin"
+    )
 
     Box(modifier = Modifier.fillMaxSize()) {
         // =========================================================================
-        // CAPTURED SHOWCASE POSTER CANVAS (Zero controls or navigation buttons!)
+        // FULL-BLEED CAPTURED IMMORTAL EMPEROR EXHIBITION CANVAS (ZERO UI CHROME!)
         // =========================================================================
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .clip(RoundedCornerShape(if (embeddedInHub && !photoMode) 18.dp else 0.dp))
+                .clip(RoundedCornerShape(if (embeddedInHub && !captureControlsOpen) 16.dp else 0.dp))
                 .drawWithContent {
-                    captureLayer.record {
-                        this@drawWithContent.drawContent()
-                    }
+                    captureLayer.record { this@drawWithContent.drawContent() }
                     drawLayer(captureLayer)
                 }
         ) {
-            // 1. Scenic Xianxia Backdrop Artwork + Atmospheric Depth
+            // 1. Full-Bleed Scenic Thiên Cung / Tiên Sơn / Hồng Mông Backdrop
             CachedAssetImage(
                 assetKey = backdrop.assetKey,
                 contentDescription = null,
-                fallbackColor = Color(0xFF100E19),
+                fallbackColor = Color(0xFF0A0912),
                 fallbackLabel = "",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
+            // Dramatic dark-luxury cinematic vignette (keeps center illuminated, frames corners richly)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
-                        Brush.verticalGradient(
-                            listOf(backdrop.topTint, Color(0x550D0B16), backdrop.bottomTint)
+                        Brush.radialGradient(
+                            colors = listOf(
+                                Color(0x18141024),
+                                Color(0x660B0815),
+                                Color(0xCC07050E)
+                            )
                         )
                     )
             )
-            // Subtle drifting spirit particles (static-lightweight for 60fps)
-            if (showAura) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val w = size.width
-                    val h = size.height
-                    for (i in 0 until 14) {
-                        val px = ((i * 73 + 31) % 100) / 100f * w
-                        val py = (((i * 47 + 19) % 100) / 100f * h + floatAnim * 12f * ((i % 3) + 1)).coerceIn(0f, h)
-                        val r = (2f + (i % 3) * 1.4f).dp.toPx()
-                        drawCircle(backdrop.accentColor.copy(alpha = 0.28f), radius = r * 2.2f, center = Offset(px, py))
-                        drawCircle(XianxiaPalette.Silver.copy(alpha = 0.7f), radius = r * 0.7f, center = Offset(px, py))
-                    }
-                }
-            }
 
-            // 2. Responsive 3-Zone Showcase Layout (Landscape 16:9..20:9 + Portrait fallback)
+            // 2. Unified Proportional Exhibition Canvas (adapts smoothly to 16:9, 19.5:9, 20:9, Tablet, Desktop, Portrait!)
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(if (!embeddedInHub || photoMode) Modifier.windowInsetsPadding(WindowInsets.safeDrawing) else Modifier)
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .then(if (!embeddedInHub || captureControlsOpen) Modifier.windowInsetsPadding(WindowInsets.safeDrawing) else Modifier)
             ) {
-                val isLandscape = maxWidth >= maxHeight
-                val compactCinematic = photoMode && photoLayout == ShowcasePhotoLayout.CINEMATIC_PORTRAIT
+                val stageW = maxWidth
+                val stageH = maxHeight
+                val isLandscape = stageW >= stageH
 
-                if (isLandscape) {
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // LEFT ZONE: 6 Ornate Equipment Slots
-                        if (showGear && !compactCinematic) {
-                            ShowcaseGearColumn(
-                                equippedWeapon = equippedWeapon,
-                                equippedAcc = equippedAcc,
-                                photoMode = photoMode,
-                                onInspect = { inspectedGear = it },
-                                onOpenEquipment = onOpenEquipment,
-                                modifier = Modifier.weight(0.72f)
-                            )
-                        }
+                // Proportional Hero & Relic Sizing (Hero commands 68–72% of viewport height with airy non-clustered spacing!)
+                val heroSize = (if (isLandscape) stageH * 0.71f else stageW * 0.66f).coerceIn(198.dp, 385.dp)
+                val dharmaSize = (heroSize * 1.38f).coerceIn(265.dp, 510.dp)
+                val wingSize = (heroSize * 1.16f).coerceIn(220.dp, 425.dp)
+                val mountSize = (heroSize * 0.62f).coerceIn(118.dp, 232.dp)
+                val petSize = (heroSize * 0.42f).coerceIn(84.dp, 162.dp)
+                val weaponFloatSize = (heroSize * 0.27f).coerceIn(58.dp, 112.dp)
+                val artifactFloatSize = (heroSize * 0.27f).coerceIn(56.dp, 108.dp)
+                val relicSlotSize = (if (isLandscape) stageH * 0.145f else stageW * 0.138f).coerceIn(46.dp, 64.dp)
+                val pillarOrbSize = (if (isLandscape) stageH * 0.155f else stageW * 0.142f).coerceIn(48.dp, 68.dp)
+                // Use vertical utility column along left edge (Option 2) when height allows; else Option 1 bottom bar
+                val useVerticalLeftTools = isLandscape && stageH >= 300.dp
 
-                        // CENTER ZONE (46–55%): Full-Body Hero Pedestal, Halos, Weapon & Title
-                        ShowcaseHeroCenterStage(
-                            profile = profile,
-                            skin = skin,
-                            realm = realm,
-                            title = title,
-                            equippedWeapon = equippedWeapon,
-                            mount = mount,
-                            wing = wing,
-                            pet = pet,
-                            pose = pose,
-                            floatAnim = floatAnim,
-                            showAura = showAura,
-                            combatPower = if (compactCinematic) combatPower else null,
-                            modifier = Modifier.weight(if (compactCinematic) 1.8f else 1.25f)
+                // Hero sits slightly left-of-center in Landscape when right plaque is visible, dead-center otherwise
+                val heroCenterShiftX = if (isLandscape && showIdentityPlaque) -(stageW * 0.04f) else 0.dp
+
+                // --- BACKGROUND AMBIENT CELESTIAL FORMATION + FLOATING SPIRIT MOTES ---
+                if (showAuraAndEffects) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val cx = size.width * 0.5f + heroCenterShiftX.toPx()
+                        val cy = size.height * 0.52f
+                        val footY = cy + heroSize.toPx() * 0.38f
+
+                        // Imperial spotlight beam behind Hero
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    XianxiaPalette.Gold.copy(alpha = 0.24f),
+                                    realm.primaryColor.copy(alpha = 0.14f),
+                                    Color.Transparent
+                                ),
+                                center = Offset(cx, cy - 12.dp.toPx()),
+                                radius = heroSize.toPx() * 0.92f
+                            ),
+                            radius = heroSize.toPx() * 0.92f,
+                            center = Offset(cx, cy - 12.dp.toPx())
                         )
 
-                        // RIGHT ZONE: Radiant Combat Power, Realm Crest & 5 Immortal Pillars
-                        if (!compactCinematic) {
-                            ShowcasePowerAndPillarsColumn(
-                                profile = profile,
-                                realm = realm,
-                                combatPower = combatPower,
-                                mount = mount,
-                                wing = wing,
-                                pet = pet,
-                                photoMode = photoMode,
-                                onOpenStats = { showStatsModal = true },
-                                onOpenPillar = { activePillarModal = it },
-                                modifier = Modifier.weight(0.92f)
+                        // 2.5D Perspective Glowing Golden Bagua Pedestal under Hero's feet
+                        val pedR = heroSize.toPx() * 0.54f
+                        withTransform({
+                            translate(left = cx, top = footY)
+                            scale(scaleX = 1f, scaleY = 0.34f, pivot = Offset.Zero)
+                            rotate(degrees = slowSpin, pivot = Offset.Zero)
+                        }) {
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    listOf(loadout.mount.accentColor.copy(alpha = 0.42f), Color.Transparent)
+                                ),
+                                radius = pedR,
+                                center = Offset.Zero
                             )
+                            drawCircle(XianxiaPalette.Gold.copy(alpha = 0.85f), radius = pedR, center = Offset.Zero, style = Stroke(width = 2.6.dp.toPx()))
+                            drawCircle(realm.primaryColor.copy(alpha = 0.65f), radius = pedR * 0.76f, center = Offset.Zero, style = Stroke(width = 1.6.dp.toPx()))
+                            for (i in 0 until 8) {
+                                val a = i * (PI.toFloat() / 4f)
+                                drawLine(
+                                    XianxiaPalette.Gold.copy(alpha = 0.75f),
+                                    Offset(cos(a) * pedR * 0.76f, sin(a) * pedR * 0.76f),
+                                    Offset(cos(a) * pedR, sin(a) * pedR),
+                                    strokeWidth = 2.dp.toPx()
+                                )
+                            }
                         }
-                    }
-                } else {
-                    // Portrait responsive layout (no squishing, clean 2-band showcase)
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        ShowcaseHeroCenterStage(
-                            profile = profile,
-                            skin = skin,
-                            realm = realm,
-                            title = title,
-                            equippedWeapon = equippedWeapon,
-                            mount = mount,
-                            wing = wing,
-                            pet = pet,
-                            pose = pose,
-                            floatAnim = floatAnim,
-                            showAura = showAura,
-                            combatPower = combatPower,
-                            modifier = Modifier.fillMaxWidth().height(275.dp)
-                        )
-                        if (showGear && !compactCinematic) {
-                            ShowcaseGearHorizontalRow(
-                                equippedWeapon = equippedWeapon,
-                                equippedAcc = equippedAcc,
-                                photoMode = photoMode,
-                                onInspect = { inspectedGear = it },
-                                onOpenEquipment = onOpenEquipment
-                            )
-                        }
-                        if (!compactCinematic) {
-                            ShowcasePowerAndPillarsColumn(
-                                profile = profile,
-                                realm = realm,
-                                combatPower = combatPower,
-                                mount = mount,
-                                wing = wing,
-                                pet = pet,
-                                photoMode = photoMode,
-                                onOpenStats = { showStatsModal = true },
-                                onOpenPillar = { activePillarModal = it },
-                                modifier = Modifier.fillMaxWidth()
-                            )
+
+                        // Subtle drifting golden & jade spirit dust motes
+                        for (i in 0 until 16) {
+                            val mx = ((i * 67 + 23) % 100) / 100f * size.width
+                            val my = (((i * 41 + 17) % 100) / 100f * size.height + floatAnim * 10.dp.toPx() * ((i % 3) + 1)).coerceIn(0f, size.height)
+                            val col = if (i % 3 == 0) XianxiaPalette.Gold else if (i % 3 == 1) realm.primaryColor else XianxiaPalette.Silver
+                            val r = (1.6f + (i % 3) * 0.9f).dp.toPx()
+                            drawCircle(col.copy(alpha = 0.25f), radius = r * 2.5f, center = Offset(mx, my))
+                            drawCircle(col.copy(alpha = 0.78f), radius = r * 0.75f, center = Offset(mx, my))
                         }
                     }
                 }
 
-                // Subtle Elegant Watermark ONLY in Photo Capture Mode
-                if (photoMode) {
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(end = 6.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Text(
-                            text = "SPIN EVO • TU TIÊN",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 1.6.sp
-                            ),
-                            color = XianxiaPalette.Gold.copy(alpha = 0.78f)
+                // =============================================================
+                // A. MONUMENTAL CENTER STAGE: PHÁP TƯỚNG + WINGS + MOUNT + HERO + WEAPON + ARTIFACT + PET
+                // =============================================================
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .offset(x = heroCenterShiftX, y = if (isLandscape) 4.dp else (-18).dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    // 1. Colossal Translucent Pháp Tướng Thiên Địa Deity towering behind Hero
+                    if (showAuraAndEffects) {
+                        CachedAssetImage(
+                            assetKey = loadout.dharma.assetKey,
+                            contentDescription = loadout.dharma.displayName,
+                            fallbackColor = loadout.dharma.accentColor,
+                            fallbackLabel = "",
+                            modifier = Modifier
+                                .size(dharmaSize)
+                                .graphicsLayer {
+                                    alpha = 0.44f
+                                    translationY = (-18).dp.toPx() + floatAnim * 5.dp.toPx()
+                                }
                         )
                     }
+
+                    // 2. Rotating Celestial Halo + Spread Real Tiên Dực / Đạo Hoàn behind shoulders
+                    if (showAuraAndEffects) {
+                        CachedAssetImage(
+                            assetKey = loadout.wingOrHalo.assetKey,
+                            contentDescription = loadout.wingOrHalo.displayName,
+                            fallbackColor = loadout.wingOrHalo.accentColor,
+                            fallbackLabel = "",
+                            modifier = Modifier
+                                .size(wingSize)
+                                .graphicsLayer {
+                                    alpha = 0.94f
+                                    rotationZ = if (loadout.wingOrHalo.displayType == com.example.game.render.VisualDisplayType.HALO) slowSpin * 0.5f else 0f
+                                    scaleX = if (loadout.wingOrHalo.displayType == com.example.game.render.VisualDisplayType.BACK_WING) 0.96f + 0.06f * floatAnim else 1f
+                                    translationY = (-10).dp.toPx() + floatAnim * 3.dp.toPx()
+                                }
+                        )
+                    }
+
+                    // 3. Large Real Tọa Kỵ hovering majestically beneath Hero's feet
+                    CachedAssetImage(
+                        assetKey = loadout.mount.assetKey,
+                        contentDescription = loadout.mount.displayName,
+                        fallbackColor = loadout.mount.accentColor,
+                        fallbackLabel = "",
+                        modifier = Modifier
+                            .size(mountSize)
+                            .offset(y = heroSize * 0.34f)
+                            .graphicsLayer { translationY = floatAnim * 3.5.dp.toPx() }
+                    )
+
+                    // 4. MASSIVE FULL-BODY HERO (Exact Equipped Skin + Majestic Stance!)
+                    CachedAssetImage(
+                        assetKey = loadout.skin.assetKey,
+                        contentDescription = profile.accountName,
+                        fallbackColor = realm.primaryColor,
+                        fallbackLabel = "HERO",
+                        modifier = Modifier
+                            .size(heroSize)
+                            .graphicsLayer {
+                                scaleX = pose.scale
+                                scaleY = pose.scale
+                                rotationZ = pose.tiltDeg
+                                translationY = floatAnim * pose.floatAmp.dp.toPx()
+                            }
+                    )
+
+                    // 5. Floating Equipped Bản Mệnh Khí cleanly separated in upper-left sky (zero overlap with Hero/wings!)
+                    val wpTier = XianxiaQualityTier.from(equippedWeapon.quality, equippedWeapon.enhanceLevel)
+                    CachedAssetImage(
+                        assetKey = equippedWeapon.assetKey,
+                        contentDescription = equippedWeapon.name,
+                        fallbackColor = wpTier.primaryColor,
+                        fallbackLabel = "VK",
+                        modifier = Modifier
+                            .size(weaponFloatSize)
+                            .offset(x = -heroSize * 0.58f, y = -heroSize * 0.28f)
+                            .graphicsLayer {
+                                rotationZ = -16f + floatAnim * 3.5f
+                                translationY = floatAnim * (-6).dp.toPx()
+                            }
+                    )
+
+                    // 6. Floating Tiên Thiên Chí Bảo placed cleanly high-right in open sky with soft feathered halo!
+                    Box(
+                        modifier = Modifier
+                            .size(artifactFloatSize)
+                            .offset(x = heroSize * 0.68f, y = -heroSize * 0.42f)
+                            .graphicsLayer {
+                                compositingStrategy = CompositingStrategy.Offscreen
+                                alpha = 0.92f
+                                translationY = floatAnim * 5.dp.toPx()
+                            }
+                            .drawWithContent {
+                                drawContent()
+                                // Soft radial edge feather eliminates any harsh bright halo rim while keeping 100% of the bell sharp!
+                                drawRect(
+                                    brush = Brush.radialGradient(
+                                        0.0f to Color.White,
+                                        0.68f to Color.White,
+                                        0.86f to Color.White.copy(alpha = 0.65f),
+                                        0.98f to Color.Transparent
+                                    ),
+                                    blendMode = BlendMode.DstIn
+                                )
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CachedAssetImage(
+                            assetKey = loadout.artifact.assetKey,
+                            contentDescription = loadout.artifact.displayName,
+                            fallbackColor = loadout.artifact.accentColor,
+                            fallbackLabel = "CB",
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+
+                    // 7. Large Real Linh Sủng hovering gracefully with airy spacing on left flank!
+                    CachedAssetImage(
+                        assetKey = loadout.spiritPet.assetKey,
+                        contentDescription = loadout.spiritPet.displayName,
+                        fallbackColor = loadout.spiritPet.accentColor,
+                        fallbackLabel = "LS",
+                        modifier = Modifier
+                            .size(petSize)
+                            .offset(x = -heroSize * 0.56f, y = heroSize * 0.18f)
+                            .graphicsLayer {
+                                translationY = floatAnim * (-6.5f).dp.toPx()
+                            }
+                    )
+                }
+
+                // =============================================================
+                // B. LEFT CRESCENT ARC — 6 FLOATING EQUIPPED GEAR RELICS (NO GRID TABLE!)
+                // =============================================================
+                if (showGearArc) {
+                    val orderedSlots = listOf(
+                        EquipmentSlot.WEAPON,
+                        EquipmentSlot.SPIRIT_TALISMAN,
+                        EquipmentSlot.BRACELET,
+                        EquipmentSlot.RING_RIGHT,
+                        EquipmentSlot.RING_LEFT,
+                        EquipmentSlot.JADE_PENDANT
+                    )
+                    if (isLandscape) {
+                        // Graceful left crescent arc curving around the Hero (leaves room for vertical tool rail on far left!)
+                        val arcAnglesDeg = listOf(-52f, -31f, -10.5f, 10.5f, 31f, 52f)
+                        val arcOriginX = if (useVerticalLeftTools) (stageW * 0.088f).coerceAtLeast(52.dp) else stageW * 0.03f
+                        val arcCurveDepth = (stageW * 0.072f).coerceIn(30.dp, 76.dp)
+                        val verticalSpan = (stageH * 0.40f).coerceIn(106.dp, 215.dp)
+
+                        orderedSlots.forEachIndexed { idx, slot ->
+                            val item = if (slot == EquipmentSlot.WEAPON) equippedWeapon else equippedAcc[slot]
+                            val tier = if (item != null) XianxiaQualityTier.from(item.quality, item.enhanceLevel) else XianxiaQualityTier.PHAM_KHI
+                            val rad = arcAnglesDeg[idx] * (PI.toFloat() / 180f)
+                            val xOff = arcOriginX + arcCurveDepth * (1f - cos(rad))
+                            val yOff = (stageH * 0.50f) + (verticalSpan * sin(rad)) - (relicSlotSize * 0.5f)
+                            val staggerBob = floatAnim * (if (idx % 2 == 0) 2.2f else -2.2f)
+
+                            XianxiaItemFrame(
+                                tier = tier,
+                                assetKey = item?.assetKey,
+                                fallbackLabel = DaoistTitleResolver.shortSlotLabel(slot),
+                                size = relicSlotSize,
+                                badgeTopRight = item?.takeIf { it.enhanceLevel > 0 }?.let { "+${it.enhanceLevel}" },
+                                animateHighTier = showAuraAndEffects && !captureControlsOpen,
+                                emptySlotType = slot,
+                                onClick = if (captureControlsOpen) null else { { if (item != null) inspectedGear = item else onOpenEquipment() } },
+                                modifier = Modifier
+                                    .offset(x = xOff, y = yOff)
+                                    .graphicsLayer { translationY = staggerBob.dp.toPx() }
+                            )
+                        }
+                    } else {
+                        // Portrait: clean floating horizontal arc at bottom above dock
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 58.dp, start = 8.dp, end = 8.dp)
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            orderedSlots.forEach { slot ->
+                                val item = if (slot == EquipmentSlot.WEAPON) equippedWeapon else equippedAcc[slot]
+                                val tier = if (item != null) XianxiaQualityTier.from(item.quality, item.enhanceLevel) else XianxiaQualityTier.PHAM_KHI
+                                XianxiaItemFrame(
+                                    tier = tier,
+                                    assetKey = item?.assetKey,
+                                    fallbackLabel = DaoistTitleResolver.shortSlotLabel(slot),
+                                    size = relicSlotSize,
+                                    badgeTopRight = item?.takeIf { it.enhanceLevel > 0 }?.let { "+${it.enhanceLevel}" },
+                                    animateHighTier = showAuraAndEffects && !captureControlsOpen,
+                                    emptySlotType = slot,
+                                    onClick = if (captureControlsOpen) null else { { if (item != null) inspectedGear = item else onOpenEquipment() } }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // =============================================================
+                // C. RIGHT CELESTIAL MONUMENT — RADIANT GOLDEN CHIẾN LỰC + 5 FLOATING TREASURE ORBS
+                // =============================================================
+                if (showIdentityPlaque) {
+                    Column(
+                        modifier = Modifier
+                            .align(if (isLandscape) Alignment.TopEnd else Alignment.TopCenter)
+                            .padding(
+                                top = if (isLandscape) 12.dp else 8.dp,
+                                end = if (isLandscape) 14.dp else 0.dp
+                            ),
+                        horizontalAlignment = if (isLandscape) Alignment.End else Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        // Hero Name + Glowing Daoist Title Seal
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = title.accent.copy(alpha = 0.20f),
+                                border = BorderStroke(1.dp, title.accent.copy(alpha = 0.85f))
+                            ) {
+                                Text(
+                                    text = "✦ ${title.title} ✦",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold),
+                                    color = title.accent,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                            Text(
+                                text = profile.accountName,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    shadow = Shadow(Color.Black, Offset(0f, 2f), 6f)
+                                ),
+                                color = XianxiaPalette.Silver
+                            )
+                        }
+
+                        // RADIANT GOLDEN CHIẾN LỰC CALLIGRAPHY MONUMENT (NO duplicate Realm line when TopBar already displays Realm!)
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(Color(0x88140D05), Color(0xCC1C1306), Color(0xE8241707))
+                                    )
+                                )
+                                .border(1.4.dp, XianxiaPalette.Gold.copy(alpha = 0.85f), RoundedCornerShape(14.dp))
+                                .clickable(enabled = !captureControlsOpen) { showStatsModal = true }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CachedAssetImage(
+                                assetKey = AssetLoader.KEY_UI_COMBAT_POWER,
+                                contentDescription = "Chiến Lực",
+                                fallbackColor = XianxiaPalette.Gold,
+                                fallbackLabel = "⚔",
+                                modifier = Modifier.size(36.dp)
+                            )
+                            Column(
+                                horizontalAlignment = if (isLandscape) Alignment.End else Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = "CHIẾN LỰC",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.sp,
+                                        letterSpacing = 2.4.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    ),
+                                    color = XianxiaPalette.Gold.copy(alpha = 0.88f)
+                                )
+                                Text(
+                                    text = formatCombatPowerDisplay(combatPower),
+                                    style = MaterialTheme.typography.headlineLarge.copy(
+                                        fontSize = 30.sp,
+                                        fontWeight = FontWeight.Black,
+                                        letterSpacing = 0.8.sp,
+                                        shadow = Shadow(Color(0xDDFF9F00), Offset(0f, 0f), 16f)
+                                    ),
+                                    color = XianxiaPalette.Gold
+                                )
+                                // Only show Realm inside plaque when in standalone full-screen or photo capture (no TopBar)
+                                if (!embeddedInHub || captureControlsOpen) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        XianxiaRealmCrest(realm = realm, size = 22.dp)
+                                        Text(
+                                            text = "${realm.majorRealmName.uppercase()} • ${realm.subStage.label}",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold),
+                                            color = realm.primaryColor
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 5 FLOATING CIRCULAR TREASURE SHOWPIECE ORBS (Right Side — Pure Visuals, Tap to Upgrade/Switch!)
+                if (showGearArc && isLandscape) {
+                    val pillarOrbs = listOf(
+                        Triple("MOUNT", loadout.mount.assetKey, loadout.mount.accentColor),
+                        Triple("WING", loadout.wingOrHalo.assetKey, loadout.wingOrHalo.accentColor),
+                        Triple("PET", loadout.spiritPet.assetKey, loadout.spiritPet.accentColor),
+                        Triple("ARTIFACT", loadout.artifact.assetKey, loadout.artifact.accentColor),
+                        Triple("DHARMA", loadout.dharma.assetKey, loadout.dharma.accentColor)
+                    )
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 14.dp, bottom = if (captureControlsOpen) 56.dp else 14.dp),
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            pillarOrbs.take(3).forEachIndexed { idx, (key, asset, col) ->
+                                FloatingTreasureOrb(
+                                    assetKey = asset,
+                                    accent = col,
+                                    size = pillarOrbSize,
+                                    bobPx = floatAnim * (if (idx % 2 == 0) 2.5f else -2.5f),
+                                    enabled = !captureControlsOpen,
+                                    onClick = { activePillarModal = key }
+                                )
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            pillarOrbs.drop(3).forEachIndexed { idx, (key, asset, col) ->
+                                FloatingTreasureOrb(
+                                    assetKey = asset,
+                                    accent = col,
+                                    size = pillarOrbSize,
+                                    bobPx = floatAnim * (if (idx % 2 == 0) -2.5f else 2.5f),
+                                    enabled = !captureControlsOpen,
+                                    onClick = { activePillarModal = key }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Minimal Luxury Watermark ONLY during Photo Capture
+                if (captureControlsOpen) {
+                    Text(
+                        text = "SPIN EVO • THIÊN CUNG BẢO ĐIỆN",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 1.8.sp
+                        ),
+                        color = XianxiaPalette.Gold.copy(alpha = 0.78f),
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 14.dp, bottom = 10.dp)
+                    )
                 }
             }
         }
 
         // =========================================================================
-        // FLOATING INTERACTIVE CONTROLS (Excluded completely from captureLayer!)
+        // BALANCED CONTROLS (Option 2: Left Vertical Column + Prominent Centered XUẤT CHIẾN;
+        // Fallback Option 1 on compact screens: Full-width balanced row!)
         // =========================================================================
-        if (!photoMode) {
-            // Top-Left Back (if standalone) + Top-Right Icon Action Strip (Skin, Backdrop, Pose, Photo)
-            if (!embeddedInHub && onClose != null) {
-                Surface(
-                    onClick = onClose,
-                    shape = CircleShape,
-                    color = Color(0xCC14101D),
-                    border = BorderStroke(1.dp, XianxiaPalette.Gold.copy(alpha = 0.65f)),
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .windowInsetsPadding(WindowInsets.safeDrawing)
-                        .padding(12.dp)
-                        .size(40.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Quay lại", tint = XianxiaPalette.Gold)
-                    }
-                }
-            }
-
-            // Minimal Visual-First Floating Showcase Toolbar (Top-End)
-            Row(
+        if (!captureControlsOpen) {
+            BoxWithConstraints(
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
+                    .fillMaxSize()
                     .then(if (!embeddedInHub) Modifier.windowInsetsPadding(WindowInsets.safeDrawing) else Modifier)
-                    .padding(8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                ShowcaseIconTool(Icons.Rounded.Checkroom, "Ngoại trang", XianxiaPalette.MysticPurple) { showSkinPicker = true }
-                ShowcaseIconTool(Icons.Rounded.Landscape, "Cảnh nền", XianxiaPalette.Azure) { backdropIdx++ }
-                ShowcaseIconTool(Icons.Rounded.AutoAwesome, "Tư thế", XianxiaPalette.Jade) { poseIdx++ }
-                ShowcaseIconTool(Icons.Rounded.Inventory2, "Kho đồ", XianxiaPalette.FlameOrange, onOpenEquipment)
-                // Primary Photo / Share Showcase Trigger
-                Surface(
-                    onClick = { photoMode = true },
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color(0xE82A1E0A),
-                    border = BorderStroke(1.4.dp, XianxiaPalette.Gold),
-                    modifier = Modifier.height(34.dp).testTag("showcase_photo_mode_btn")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                val useVerticalRail = maxWidth >= maxHeight && maxHeight >= 300.dp
+
+                // Standalone Back Button (only when not embedded in Động Phủ)
+                if (!embeddedInHub && onClose != null) {
+                    Surface(
+                        onClick = onClose,
+                        shape = CircleShape,
+                        color = Color(0xCC120E1C),
+                        border = BorderStroke(1.dp, XianxiaPalette.Gold.copy(alpha = 0.65f)),
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(10.dp)
+                            .size(38.dp)
                     ) {
-                        Icon(Icons.Rounded.CameraAlt, contentDescription = "Chụp ảnh", tint = XianxiaPalette.Gold, modifier = Modifier.size(16.dp))
-                        Text("Khoe Ảnh", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold), color = XianxiaPalette.Gold)
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Quay lại", tint = XianxiaPalette.Gold, modifier = Modifier.size(19.dp))
+                        }
                     }
                 }
-            }
 
-            // Bottom-Center Quick Battle Launch CTA (when embedded inside Động Phủ)
-            if (onStartQuickMatch != null) {
-                Button(
-                    onClick = onStartQuickMatch,
-                    shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(containerColor = XianxiaPalette.Gold, contentColor = Color(0xFF1A0F05)),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 8.dp)
-                        .height(40.dp)
-                        .testTag("play_button")
-                ) {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(19.dp))
-                    Spacer(Modifier.width(3.dp))
-                    Text("XUẤT CHIẾN", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold))
+                if (useVerticalRail) {
+                    // OPTION 2 (Primary): Vertical utility column on far-left edge -> completely balanced stage!
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .padding(start = 6.dp, top = 26.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        ShowcaseCircleTool(Icons.Rounded.Checkroom, "Ngoại trang", XianxiaPalette.MysticPurple) { showSkinPicker = true }
+                        ShowcaseCircleTool(Icons.Rounded.Landscape, "Cảnh nền", XianxiaPalette.Azure) { backdropIdx++ }
+                        ShowcaseCircleTool(Icons.Rounded.AutoAwesome, "Tư thế", XianxiaPalette.Jade) { poseIdx++ }
+                        ShowcaseAssetTool(AssetLoader.KEY_UI_BAG, "Kho đồ", XianxiaPalette.Jade, onClick = onOpenEquipment)
+                        ShowcaseCircleTool(
+                            icon = Icons.Rounded.CameraAlt,
+                            cd = "Chụp ảnh lưu/chia sẻ",
+                            tint = XianxiaPalette.Gold,
+                            tag = "showcase_photo_mode_btn"
+                        ) { captureControlsOpen = true }
+                    }
+
+                    // Prominent, centered, softly glowing XUẤT CHIẾN CTA
+                    if (onStartQuickMatch != null) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = XianxiaPalette.Gold.copy(alpha = 0.18f),
+                            border = BorderStroke(1.5.dp, XianxiaPalette.Gold.copy(alpha = 0.85f)),
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 8.dp)
+                        ) {
+                            Button(
+                                onClick = onStartQuickMatch,
+                                shape = RoundedCornerShape(50),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = XianxiaPalette.Gold,
+                                    contentColor = Color(0xFF1A0F05)
+                                ),
+                                modifier = Modifier
+                                    .padding(3.dp)
+                                    .width(192.dp)
+                                    .height(42.dp)
+                                    .testTag("play_button")
+                            ) {
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(21.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    "XUẤT CHIẾN",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    // OPTION 1 (Responsive Fallback on Portrait / compact height): Balanced full-width row!
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            ShowcaseCircleTool(Icons.Rounded.Checkroom, "Ngoại trang", XianxiaPalette.MysticPurple) { showSkinPicker = true }
+                            ShowcaseCircleTool(Icons.Rounded.Landscape, "Cảnh nền", XianxiaPalette.Azure) { backdropIdx++ }
+                            ShowcaseCircleTool(Icons.Rounded.AutoAwesome, "Tư thế", XianxiaPalette.Jade) { poseIdx++ }
+                            ShowcaseAssetTool(AssetLoader.KEY_UI_BAG, "Kho đồ", XianxiaPalette.Jade, onClick = onOpenEquipment)
+                            ShowcaseCircleTool(
+                                icon = Icons.Rounded.CameraAlt,
+                                cd = "Chụp ảnh lưu/chia sẻ",
+                                tint = XianxiaPalette.Gold,
+                                tag = "showcase_photo_mode_btn"
+                            ) { captureControlsOpen = true }
+                        }
+                        if (onStartQuickMatch != null) {
+                            Button(
+                                onClick = onStartQuickMatch,
+                                shape = RoundedCornerShape(50),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = XianxiaPalette.Gold,
+                                    contentColor = Color(0xFF1A0F05)
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(40.dp)
+                                    .testTag("play_button")
+                            ) {
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(19.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("XUẤT CHIẾN", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black))
+                            }
+                        }
+                    }
                 }
             }
         } else {
-            // CLEAN PHOTO MODE OVERLAY CONTROLS (NOT included in captureLayer PNG!)
+            // CLEAN PHOTO CAPTURE BAR (NOT included in captureLayer!)
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = Color(0xDD100C18),
-                border = BorderStroke(1.2.dp, XianxiaPalette.Gold.copy(alpha = 0.7f)),
+                color = Color(0xE0100C18),
+                border = BorderStroke(1.2.dp, XianxiaPalette.Gold.copy(alpha = 0.75f)),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(bottom = 10.dp, start = 10.dp, end = 10.dp)
+                    .padding(bottom = 8.dp, start = 10.dp, end = 10.dp)
             ) {
                 Row(
                     modifier = Modifier
@@ -442,11 +845,10 @@ fun CharacterShowcaseStage(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     ShowcasePhotoChip(Icons.Rounded.Landscape, backdrop.displayName, XianxiaPalette.Azure) { backdropIdx++ }
-                    ShowcasePhotoChip(if (showGear) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, "Trang bị", XianxiaPalette.Jade) { showGear = !showGear }
-                    ShowcasePhotoChip(Icons.Rounded.AutoAwesome, if (showAura) "Hào quang" else "Tắt quang", XianxiaPalette.MysticPurple) { showAura = !showAura }
-                    ShowcasePhotoChip(Icons.Rounded.BarChart, photoLayout.label, XianxiaPalette.Silver) {
-                        photoLayout = if (photoLayout == ShowcasePhotoLayout.FULL_PROFILE) ShowcasePhotoLayout.CINEMATIC_PORTRAIT else ShowcasePhotoLayout.FULL_PROFILE
-                    }
+                    ShowcasePhotoChip(if (showGearArc) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, "Bảo vật", XianxiaPalette.Jade) { showGearArc = !showGearArc }
+                    ShowcasePhotoChip(Icons.Rounded.AutoAwesome, if (showAuraAndEffects) "Hiệu ứng" else "Tắt hiệu ứng", XianxiaPalette.MysticPurple) { showAuraAndEffects = !showAuraAndEffects }
+                    ShowcasePhotoChip(Icons.Rounded.Badge, if (showIdentityPlaque) "Danh hiệu" else "Ẩn tên", XianxiaPalette.Silver) { showIdentityPlaque = !showIdentityPlaque }
+
                     Button(
                         onClick = {
                             scope.launch {
@@ -485,13 +887,13 @@ fun CharacterShowcaseStage(
                         Spacer(Modifier.width(4.dp))
                         Text("Chia Sẻ", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold))
                     }
-                    ShowcaseIconTool(Icons.Rounded.Close, "Thoát chụp", XianxiaPalette.Crimson) { photoMode = false }
+                    ShowcaseCircleTool(Icons.Rounded.Close, "Đóng", XianxiaPalette.Crimson) { captureControlsOpen = false }
                 }
             }
         }
 
         // =========================================================================
-        // CLEAN POPUPS (Item Detail, Combat Power Stats, Pillar Upgrade, Skin Picker)
+        // CLEAN DETAIL & UPGRADE POPUPS (Triggered only when tapping relics / power)
         // =========================================================================
         inspectedGear?.let { gear ->
             ShowcaseItemQuickPopup(
@@ -529,365 +931,87 @@ fun CharacterShowcaseStage(
     }
 }
 
-@Composable
-private fun ShowcaseGearColumn(
-    equippedWeapon: EquipmentInstance,
-    equippedAcc: Map<EquipmentSlot, EquipmentInstance>,
-    photoMode: Boolean,
-    onInspect: (EquipmentInstance) -> Unit,
-    onOpenEquipment: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val orderedSlots = listOf(
-        EquipmentSlot.WEAPON,
-        EquipmentSlot.SPIRIT_TALISMAN,
-        EquipmentSlot.BRACELET,
-        EquipmentSlot.RING_RIGHT,
-        EquipmentSlot.RING_LEFT,
-        EquipmentSlot.JADE_PENDANT
-    )
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        orderedSlots.chunked(2).forEach { pair ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                pair.forEach { slot ->
-                    val item = if (slot == EquipmentSlot.WEAPON) equippedWeapon else equippedAcc[slot]
-                    val tier = if (item != null) XianxiaQualityTier.from(item.quality, item.enhanceLevel) else XianxiaQualityTier.PHAM_KHI
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        XianxiaItemFrame(
-                            tier = tier,
-                            assetKey = item?.assetKey,
-                            fallbackLabel = DaoistTitleResolver.xianxiaSlotName(slot).take(4),
-                            size = 58.dp,
-                            badgeTopRight = item?.takeIf { it.enhanceLevel > 0 }?.let { "+${it.enhanceLevel}" },
-                            animateHighTier = !photoMode,
-                            onClick = if (photoMode) null else { { if (item != null) onInspect(item) else onOpenEquipment() } }
-                        )
-                        Text(
-                            text = DaoistTitleResolver.xianxiaSlotName(slot),
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, fontWeight = FontWeight.Bold),
-                            color = if (item != null) tier.primaryColor else XianxiaPalette.Muted,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
+private fun formatCombatPowerDisplay(power: Int): String =
+    if (power >= 10_000) "%.2f VẠN".format(power / 10_000.0) else "%,d".format(power)
 
 @Composable
-private fun ShowcaseGearHorizontalRow(
-    equippedWeapon: EquipmentInstance,
-    equippedAcc: Map<EquipmentSlot, EquipmentInstance>,
-    photoMode: Boolean,
-    onInspect: (EquipmentInstance) -> Unit,
-    onOpenEquipment: () -> Unit
+private fun FloatingTreasureOrb(
+    assetKey: String,
+    accent: Color,
+    size: Dp,
+    bobPx: Float,
+    enabled: Boolean,
+    onClick: () -> Unit
 ) {
-    val orderedSlots = listOf(
-        EquipmentSlot.WEAPON,
-        EquipmentSlot.SPIRIT_TALISMAN,
-        EquipmentSlot.BRACELET,
-        EquipmentSlot.RING_RIGHT,
-        EquipmentSlot.RING_LEFT,
-        EquipmentSlot.JADE_PENDANT
-    )
-    Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally)
-    ) {
-        orderedSlots.forEach { slot ->
-            val item = if (slot == EquipmentSlot.WEAPON) equippedWeapon else equippedAcc[slot]
-            val tier = if (item != null) XianxiaQualityTier.from(item.quality, item.enhanceLevel) else XianxiaQualityTier.PHAM_KHI
-            XianxiaItemFrame(
-                tier = tier,
-                assetKey = item?.assetKey,
-                fallbackLabel = DaoistTitleResolver.xianxiaSlotName(slot).take(3),
-                size = 54.dp,
-                badgeTopRight = item?.takeIf { it.enhanceLevel > 0 }?.let { "+${it.enhanceLevel}" },
-                animateHighTier = !photoMode,
-                onClick = if (photoMode) null else { { if (item != null) onInspect(item) else onOpenEquipment() } }
+    Box(
+        modifier = Modifier
+            .size(size)
+            .graphicsLayer { translationY = bobPx.dp.toPx() }
+            .clip(CircleShape)
+            .background(
+                Brush.radialGradient(
+                    listOf(accent.copy(alpha = 0.28f), Color(0xCC120D1D), Color(0xEE0B0814))
+                )
             )
-        }
-    }
-}
-
-@Composable
-private fun ShowcaseHeroCenterStage(
-    profile: SaveProfile,
-    skin: HeroSkinSpec,
-    realm: com.example.game.cultivation.TuViRealmInfo,
-    title: DaoistTitle,
-    equippedWeapon: EquipmentInstance,
-    mount: MountTier,
-    wing: WingHaloTier,
-    pet: SpiritPetTier,
-    pose: ShowcasePose,
-    floatAnim: Float,
-    showAura: Boolean,
-    combatPower: Int?,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier.fillMaxHeight(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+            .border(1.6.dp, accent.copy(alpha = 0.85f), CircleShape)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
     ) {
-        // Hero Name + Glowing Daoist Title Seal
-        Text(
-            text = profile.accountName,
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp),
-            color = XianxiaPalette.Silver
+        CachedAssetImage(
+            assetKey = assetKey,
+            contentDescription = null,
+            fallbackColor = accent,
+            fallbackLabel = "★",
+            modifier = Modifier.size(size * 0.78f)
         )
-        Surface(
-            shape = RoundedCornerShape(50),
-            color = title.accent.copy(alpha = 0.16f),
-            border = BorderStroke(1.1.dp, title.accent.copy(alpha = 0.85f))
-        ) {
-            Text(
-                text = "✦ ${title.title} ✦",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.ExtraBold),
-                color = title.accent,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
-            )
-        }
-
-        // Large Full-Body Hero Pedestal
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            contentAlignment = Alignment.Center
-        ) {
-            if (showAura) {
-                CelestialFormationHalo(
-                    primaryColor = wing.color,
-                    secondaryColor = realm.primaryColor,
-                    animate = true,
-                    modifier = Modifier.size(210.dp)
-                )
-                // Real Tiên Dực / Đạo Hoàn artwork floating gracefully behind Hero!
-                CachedAssetImage(
-                    assetKey = XianxiaExpansionArtResolver.wingKey(wing.tier),
-                    contentDescription = wing.displayName,
-                    fallbackColor = wing.color,
-                    fallbackLabel = "",
-                    modifier = Modifier
-                        .size(182.dp)
-                        .graphicsLayer {
-                            alpha = 0.88f
-                            translationY = -10f + floatAnim * 4f
-                        }
-                )
-            }
-
-            // Real Tọa Kỵ artwork + luminous pedestal under Hero's feet!
-            if (showAura) {
-                Canvas(modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp).size(156.dp, 34.dp)) {
-                    drawOval(
-                        brush = Brush.radialGradient(listOf(mount.color.copy(alpha = 0.42f), Color.Transparent)),
-                        topLeft = Offset.Zero,
-                        size = size
-                    )
-                    drawOval(mount.color.copy(alpha = 0.80f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.8.dp.toPx()))
-                }
-                CachedAssetImage(
-                    assetKey = XianxiaExpansionArtResolver.mountKey(mount.tier),
-                    contentDescription = mount.displayName,
-                    fallbackColor = mount.color,
-                    fallbackLabel = "",
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 2.dp)
-                        .size(92.dp)
-                        .graphicsLayer { translationY = floatAnim * 3f }
-                )
-            }
-
-            // Full-Body Hero Sprite (Reflects real owned cosmetic skin!)
-            CachedAssetImage(
-                assetKey = skin.assetKey,
-                contentDescription = profile.accountName,
-                fallbackColor = realm.primaryColor,
-                fallbackLabel = "HERO",
-                modifier = Modifier
-                    .size(164.dp)
-                    .graphicsLayer {
-                        scaleX = pose.scale
-                        scaleY = pose.scale
-                        translationY = floatAnim * pose.floatAmp
-                    }
-            )
-
-            // Floating Equipped Main Weapon beside Hero
-            val wpTier = XianxiaQualityTier.from(equippedWeapon.quality, equippedWeapon.enhanceLevel)
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .offset(x = (-16).dp, y = (floatAnim * -6f).dp)
-            ) {
-                CachedAssetImage(
-                    assetKey = equippedWeapon.assetKey,
-                    contentDescription = equippedWeapon.name,
-                    fallbackColor = wpTier.primaryColor,
-                    fallbackLabel = "VK",
-                    modifier = Modifier.size(56.dp)
-                )
-            }
-
-            // Real Linh Sủng (Spirit Pet) floating beside Hero!
-            if (showAura) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .offset(x = 18.dp, y = (18f + floatAnim * 7f).dp)
-                        .size(58.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CachedAssetImage(
-                        assetKey = XianxiaExpansionArtResolver.petKey(pet.tier),
-                        contentDescription = pet.displayName,
-                        fallbackColor = pet.color,
-                        fallbackLabel = "LS",
-                        modifier = Modifier.size(56.dp)
-                    )
-                }
-            }
-        }
-
-        if (combatPower != null) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = Color(0xCC18120B),
-                border = BorderStroke(1.2.dp, XianxiaPalette.Gold)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(realm.fullTitle, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = realm.primaryColor)
-                    Text("CHIẾN LỰC $combatPower", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold), color = XianxiaPalette.Gold)
-                }
-            }
-        }
     }
 }
 
 @Composable
-private fun ShowcasePowerAndPillarsColumn(
-    profile: SaveProfile,
-    realm: com.example.game.cultivation.TuViRealmInfo,
-    combatPower: Int,
-    mount: MountTier,
-    wing: WingHaloTier,
-    pet: SpiritPetTier,
-    photoMode: Boolean,
-    onOpenStats: () -> Unit,
-    onOpenPillar: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        // Prominent Combat Power Plaque
-        Surface(
-            onClick = if (photoMode) ({}) else onOpenStats,
-            shape = RoundedCornerShape(16.dp),
-            color = Color(0xDD1A130C),
-            border = BorderStroke(1.6.dp, XianxiaPalette.Gold),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = "CHIẾN LỰC",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold),
-                    color = XianxiaPalette.Gold.copy(alpha = 0.85f)
-                )
-                Text(
-                    text = "%,d".format(combatPower),
-                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = 0.6.sp),
-                    color = XianxiaPalette.Gold
-                )
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    XianxiaRealmCrest(realm = realm, size = 30.dp)
-                    Column {
-                        Text(realm.majorRealmName, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold), color = realm.primaryColor)
-                        Text("${realm.subStage.label} • TV ${profile.tuViLevel}", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = XianxiaPalette.Silver)
-                    }
-                }
-            }
-        }
-
-        // 5 Visual Pillar Tiles (Tọa Kỵ, Tiên Dực, Linh Sủng, Chí Bảo, Pháp Tướng)
-        val pillarItems = listOf(
-            Triple("MOUNT", mount.displayName, mount.color to XianxiaExpansionArtResolver.mountKey(mount.tier)),
-            Triple("WING", wing.displayName, wing.color to XianxiaExpansionArtResolver.wingKey(wing.tier)),
-            Triple("PET", pet.displayName, pet.color to XianxiaExpansionArtResolver.petKey(pet.tier)),
-            Triple("ARTIFACT", profile.equippedArtifact.shortTitle, profile.equippedArtifact.color to XianxiaExpansionArtResolver.artifactKey(profile.equippedArtifact)),
-            Triple("DHARMA", profile.equippedDharma.displayName, profile.equippedDharma.color to XianxiaExpansionArtResolver.dharmaKey(profile.equippedDharma))
-        )
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-            pillarItems.chunked(2).forEach { row ->
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    row.forEach { (key, label, pair) ->
-                        val (col, assetKey) = pair
-                        Surface(
-                            onClick = if (photoMode) ({}) else { { onOpenPillar(key) } },
-                            shape = RoundedCornerShape(12.dp),
-                            color = Color(0xD814111E),
-                            border = BorderStroke(1.1.dp, col.copy(alpha = 0.7f)),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                CachedAssetImage(
-                                    assetKey = assetKey,
-                                    contentDescription = label,
-                                    fallbackColor = col,
-                                    fallbackLabel = label.take(2),
-                                    modifier = Modifier.size(26.dp)
-                                )
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
-                                    color = col,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ShowcaseIconTool(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+private fun ShowcaseAssetTool(
+    assetKey: String,
     cd: String,
     tint: Color,
+    tag: String? = null,
     onClick: () -> Unit
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(11.dp),
-        color = Color(0xDC14101D),
-        border = BorderStroke(1.dp, tint.copy(alpha = 0.65f)),
-        modifier = Modifier.size(34.dp)
+        shape = CircleShape,
+        color = Color(0xDC130F1D),
+        border = BorderStroke(1.2.dp, tint.copy(alpha = 0.80f)),
+        modifier = Modifier
+            .size(34.dp)
+            .then(if (tag != null) Modifier.testTag(tag) else Modifier)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            CachedAssetImage(
+                assetKey = assetKey,
+                contentDescription = cd,
+                fallbackColor = tint,
+                fallbackLabel = cd.take(1),
+                modifier = Modifier.size(23.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ShowcaseCircleTool(
+    icon: ImageVector,
+    cd: String,
+    tint: Color,
+    tag: String? = null,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = Color(0xDC130F1D),
+        border = BorderStroke(1.1.dp, tint.copy(alpha = 0.75f)),
+        modifier = Modifier
+            .size(34.dp)
+            .then(if (tag != null) Modifier.testTag(tag) else Modifier)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(icon, contentDescription = cd, tint = tint, modifier = Modifier.size(17.dp))
@@ -897,7 +1021,7 @@ private fun ShowcaseIconTool(
 
 @Composable
 private fun ShowcasePhotoChip(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     label: String,
     tint: Color,
     onClick: () -> Unit
@@ -906,7 +1030,7 @@ private fun ShowcasePhotoChip(
         onClick = onClick,
         shape = RoundedCornerShape(10.dp),
         color = Color(0xCC1B1626),
-        border = BorderStroke(1.dp, tint.copy(alpha = 0.6f)),
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.65f)),
         modifier = Modifier.height(34.dp)
     ) {
         Row(
@@ -981,33 +1105,23 @@ private fun ShowcaseStatsDetailPopup(
         ) {
             Column(modifier = Modifier.padding(16.dp).width(310.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text("CHI TIẾT CHIẾN LỰC • %,d".format(combatPower), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold), color = XianxiaPalette.Gold)
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Sinh Lực", color = XianxiaPalette.Muted, fontSize = 12.sp)
-                    Text("${cs.maxHp.roundToInt()} HP", color = XianxiaPalette.Jade, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Sát Thương", color = XianxiaPalette.Muted, fontSize = 12.sp)
-                    Text("${(cs.damageMultiplier * 100f).roundToInt()}%", color = XianxiaPalette.FlameOrange, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Phòng Ngự / Giáp", color = XianxiaPalette.Muted, fontSize = 12.sp)
-                    Text("${cs.armor.roundToInt()}", color = XianxiaPalette.Azure, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Tỷ Lệ / ST Bạo Kích", color = XianxiaPalette.Muted, fontSize = 12.sp)
-                    Text("${(cs.critRate * 100f).roundToInt()}% / ${(cs.critDamage * 100f).roundToInt()}%", color = XianxiaPalette.Gold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Giảm Hồi Chiêu", color = XianxiaPalette.Muted, fontSize = 12.sp)
-                    Text("${(cs.cooldownReduction * 100f).roundToInt()}%", color = XianxiaPalette.MysticPurple, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Tốc Độ Di Chuyển", color = XianxiaPalette.Muted, fontSize = 12.sp)
-                    Text("${cs.finalMoveSpeed().roundToInt()}", color = XianxiaPalette.Silver, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                }
+                StatDetailLine("Sinh Lực (HP)", "${cs.maxHp.roundToInt()}", XianxiaPalette.Jade)
+                StatDetailLine("Sát Thương (ATK/DMG)", "${(cs.damageMultiplier * 100f).roundToInt()}%", XianxiaPalette.FlameOrange)
+                StatDetailLine("Phòng Ngự (DEF/Giáp)", "${cs.armor.roundToInt()}", XianxiaPalette.Azure)
+                StatDetailLine("Bạo Kích (Crit)", "${(cs.critRate * 100f).roundToInt()}% / ${(cs.critDamage * 100f).roundToInt()}%", XianxiaPalette.Gold)
+                StatDetailLine("Giảm Hồi Chiêu (CDR)", "${(cs.cooldownReduction * 100f).roundToInt()}%", XianxiaPalette.MysticPurple)
+                StatDetailLine("Tốc Độ Di Chuyển", "${cs.finalMoveSpeed().roundToInt()}", XianxiaPalette.Silver)
                 OutlinedButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("Đóng", color = XianxiaPalette.Gold) }
             }
         }
+    }
+}
+
+@Composable
+private fun StatDetailLine(label: String, value: String, color: Color) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, color = XianxiaPalette.Muted, fontSize = 12.sp)
+        Text(value, color = color, fontWeight = FontWeight.Bold, fontSize = 12.sp)
     }
 }
 
@@ -1027,7 +1141,7 @@ private fun ShowcaseSkinPickerPopup(
             border = BorderStroke(1.6.dp, XianxiaPalette.MysticPurple),
             modifier = Modifier.padding(16.dp).clickable(enabled = false) {}
         ) {
-            Column(modifier = Modifier.padding(14.dp).width(350.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(modifier = Modifier.padding(14.dp).width(360.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("NGOẠI TRANG NHÂN VẬT", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold), color = XianxiaPalette.Gold)
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     HeroCosmeticRegistry.allSkins.forEach { skin ->
@@ -1080,13 +1194,18 @@ private fun ShowcasePillarQuickPopup(
             border = BorderStroke(1.6.dp, XianxiaPalette.Gold),
             modifier = Modifier.padding(16.dp).clickable(enabled = false) {}
         ) {
-            Column(modifier = Modifier.padding(16.dp).width(340.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(modifier = Modifier.padding(16.dp).width(350.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 when (kind) {
                     "MOUNT" -> {
                         val cur = MountTier.forTier(profile.mountTier)
                         val next = cur.next()
-                        Text("TỌA KỴ • ${cur.displayName}", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold), color = cur.color)
-                        Text("+${(cur.moveSpeedBonus * 100).roundToInt()}% Tốc • +${cur.flatHpBonus.roundToInt()} HP • -${(cur.contactDamageReduction * 100).roundToInt()}% ST Va Chạm", color = XianxiaPalette.Silver, fontSize = 12.sp)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            CachedAssetImage(XianxiaExpansionArtResolver.mountKey(cur.tier), cur.displayName, cur.color, "TK", Modifier.size(64.dp))
+                            Column {
+                                Text("TỌA KỴ • ${cur.displayName}", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold), color = cur.color)
+                                Text("+${(cur.moveSpeedBonus * 100).roundToInt()}% Tốc • +${cur.flatHpBonus.roundToInt()} HP • -${(cur.contactDamageReduction * 100).roundToInt()}% ST", color = XianxiaPalette.Silver, fontSize = 11.sp)
+                            }
+                        }
                         if (next != null) {
                             Button(onClick = onUpgradeMount, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = cur.color, contentColor = Color(0xFF120C14))) {
                                 Text("Tiến Hóa → ${next.displayName} (${next.upgradeLinhThach} LT • ${next.upgradeLinhThao} Thảo)", fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
@@ -1096,8 +1215,13 @@ private fun ShowcasePillarQuickPopup(
                     "WING" -> {
                         val cur = WingHaloTier.forTier(profile.wingHaloTier)
                         val next = cur.next()
-                        Text("TIÊN DỰC • ${cur.displayName}", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold), color = cur.color)
-                        Text("+${(cur.damageBonus * 100).roundToInt()}% ST Pháp Thuật • -${(cur.cdrBonus * 100).roundToInt()}% Hồi Chiêu", color = XianxiaPalette.Silver, fontSize = 12.sp)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            CachedAssetImage(XianxiaExpansionArtResolver.wingKey(cur.tier), cur.displayName, cur.color, "TD", Modifier.size(64.dp))
+                            Column {
+                                Text("TIÊN DỰC • ${cur.displayName}", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold), color = cur.color)
+                                Text("+${(cur.damageBonus * 100).roundToInt()}% ST Pháp Thuật • -${(cur.cdrBonus * 100).roundToInt()}% Hồi Chiêu", color = XianxiaPalette.Silver, fontSize = 11.sp)
+                            }
+                        }
                         if (next != null) {
                             Button(onClick = onUpgradeWingHalo, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = cur.color, contentColor = Color(0xFF120C14))) {
                                 Text("Thăng Bậc → ${next.displayName} (${next.upgradeLinhThach} LT • ${next.upgradeTienTinh} Tinh)", fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
@@ -1107,8 +1231,13 @@ private fun ShowcasePillarQuickPopup(
                     "PET" -> {
                         val cur = SpiritPetTier.forTier(profile.spiritPetTier)
                         val next = cur.next()
-                        Text("LINH SỦNG • ${cur.displayName}", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold), color = cur.color)
-                        Text("+${(cur.critBonus * 100).roundToInt()}% Bạo Kích • +${(cur.magnetBonus * 100).roundToInt()}% Hút EXP • Linh Tiễn ${cur.boltDamageBase.roundToInt()} DMG", color = XianxiaPalette.Silver, fontSize = 12.sp)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            CachedAssetImage(XianxiaExpansionArtResolver.petKey(cur.tier), cur.displayName, cur.color, "LS", Modifier.size(64.dp))
+                            Column {
+                                Text("LINH SỦNG • ${cur.displayName}", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold), color = cur.color)
+                                Text("+${(cur.critBonus * 100).roundToInt()}% Bạo Kích • +${(cur.magnetBonus * 100).roundToInt()}% Hút EXP", color = XianxiaPalette.Silver, fontSize = 11.sp)
+                            }
+                        }
                         if (next != null) {
                             Button(onClick = onUpgradeSpiritPet, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = cur.color, contentColor = Color(0xFF120C14))) {
                                 Text("Tiến Hóa → ${next.displayName} (${next.upgradeLinhThach} LT • ${next.upgradeLinhThao} Thảo)", fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
@@ -1127,8 +1256,9 @@ private fun ShowcasePillarQuickPopup(
                                 border = BorderStroke(1.dp, if (sel) art.color else Color(0xFF3E384E)),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Row(modifier = Modifier.padding(8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Text(art.displayName, color = if (unlocked) art.color else XianxiaPalette.Muted, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                Row(modifier = Modifier.padding(7.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    CachedAssetImage(XianxiaExpansionArtResolver.artifactKey(art), art.displayName, art.color, "CB", Modifier.size(34.dp))
+                                    Text(art.displayName, color = if (unlocked) art.color else XianxiaPalette.Muted, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.weight(1f))
                                     Text(if (sel) "Đang dùng" else if (unlocked) "${art.cooldownSec.roundToInt()}s" else "🔒 TV ${art.unlockTuViLevel}", color = XianxiaPalette.Silver, fontSize = 10.sp)
                                 }
                             }
@@ -1146,8 +1276,9 @@ private fun ShowcasePillarQuickPopup(
                                 border = BorderStroke(1.dp, if (sel) form.color else Color(0xFF3E384E)),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Row(modifier = Modifier.padding(8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Text(form.displayName, color = if (unlocked) form.color else XianxiaPalette.Muted, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                Row(modifier = Modifier.padding(7.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    CachedAssetImage(XianxiaExpansionArtResolver.dharmaKey(form), form.displayName, form.color, "PT", Modifier.size(34.dp))
+                                    Text(form.displayName, color = if (unlocked) form.color else XianxiaPalette.Muted, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.weight(1f))
                                     Text(if (sel) "Đang dùng" else if (unlocked) "Chọn" else "🔒 TV ${form.unlockTuViLevel}", color = XianxiaPalette.Silver, fontSize = 10.sp)
                                 }
                             }

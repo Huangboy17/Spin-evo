@@ -82,7 +82,7 @@ class WeaponCombatSystem(private val rng: Random = Random.Default) {
 
         val data = WeaponRegistry.get(WeaponId.BAT_QUAI_LUAN)
         val lvStats = data.statsForLevel(level)
-        val rootMult = stats.weaponRootMultiplier(WeaponId.BAT_QUAI_LUAN)
+        val rootMult = stats.weaponRootMultiplier(WeaponId.BAT_QUAI_LUAN) * stats.weaponSynergyMultiplier(WeaponId.BAT_QUAI_LUAN)
         val effectiveOrbDmg = lvStats.damage * rootMult
         val evolved = level >= 5
 
@@ -190,7 +190,7 @@ class WeaponCombatSystem(private val rng: Random = Random.Default) {
     ) {
         val data = WeaponRegistry.get(weaponId)
         val rawLv = data.statsForLevel(level)
-        val rootMult = stats.weaponRootMultiplier(weaponId)
+        val rootMult = stats.weaponRootMultiplier(weaponId) * stats.weaponSynergyMultiplier(weaponId)
         val lv = if (rootMult > 1.001f) rawLv.copy(damage = rawLv.damage * rootMult) else rawLv
         val evolved = level >= 5
         val color = if (evolved) data.evolvedColor else data.primaryColor

@@ -120,6 +120,7 @@ fun GameArenaScreen(
     onToggleSound: () -> Unit,
     onActivateArtifact: () -> Unit = {},
     onActivateDharma: () -> Unit = {},
+    onCycleBattleSpeed: () -> Unit = {},
     onReturnMenu: () -> Unit
 ) {
     BackHandler {
@@ -391,6 +392,10 @@ fun GameArenaScreen(
                 ) {
                     XianxiaAssetPill(AssetLoader.KEY_CURRENCY_LINH_THACH, "${hud.runLinhThachEarned}", NeonCyan)
                     HudStatChip(label = "⚔ ${hud.kills}", color = Color(0xFFFF6B6B), tag = "hud_kills_counter")
+                    BattleSpeedHudButton(
+                        speed = hud.battleSpeed,
+                        onClick = onCycleBattleSpeed
+                    )
                     HudIconBtn(
                         onClick = onToggleSound,
                         borderCol = ArenaBorderGlow,
@@ -405,14 +410,15 @@ fun GameArenaScreen(
                     }
                     HudIconBtn(
                         onClick = onOpenSettings,
-                        borderCol = NeonCyan.copy(alpha = 0.65f),
+                        borderCol = NeonGold.copy(alpha = 0.70f),
                         tag = "hud_settings_button"
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Settings,
+                        CachedAssetImage(
+                            assetKey = AssetLoader.KEY_UI_SETTINGS,
                             contentDescription = "Cài đặt",
-                            tint = NeonCyan,
-                            modifier = Modifier.size(18.dp)
+                            fallbackColor = NeonGold,
+                            fallbackLabel = "⚙",
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                     HudIconBtn(
@@ -458,6 +464,7 @@ fun GameArenaScreen(
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            BattleSpeedHudButton(speed = hud.battleSpeed, onClick = onCycleBattleSpeed)
                             HudIconBtn(onClick = onToggleSound, borderCol = ArenaBorderGlow, tag = "hud_sound_button") {
                                 Icon(
                                     imageVector = if (soundEnabled) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
@@ -466,8 +473,14 @@ fun GameArenaScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
-                            HudIconBtn(onClick = onOpenSettings, borderCol = NeonCyan.copy(alpha = 0.65f), tag = "hud_settings_button") {
-                                Icon(Icons.Rounded.Settings, contentDescription = "Cài đặt", tint = NeonCyan, modifier = Modifier.size(18.dp))
+                            HudIconBtn(onClick = onOpenSettings, borderCol = NeonGold.copy(alpha = 0.70f), tag = "hud_settings_button") {
+                                CachedAssetImage(
+                                    assetKey = AssetLoader.KEY_UI_SETTINGS,
+                                    contentDescription = "Cài đặt",
+                                    fallbackColor = NeonGold,
+                                    fallbackLabel = "⚙",
+                                    modifier = Modifier.size(22.dp)
+                                )
                             }
                             HudIconBtn(onClick = onTogglePause, borderCol = NeonGold.copy(alpha = 0.65f), tag = "pause_button") {
                                 Icon(Icons.Rounded.Pause, contentDescription = stringResource(R.string.cd_pause_game), tint = NeonGold, modifier = Modifier.size(19.dp))
@@ -668,6 +681,47 @@ fun GameArenaScreen(
                 hud = hud,
                 onResume = onTogglePause,
                 onReturnMenu = onReturnMenu
+            )
+        }
+    }
+}
+
+@Composable
+private fun BattleSpeedHudButton(
+    speed: com.example.game.balance.BattleSpeedOption,
+    onClick: () -> Unit
+) {
+    val isFast = speed == com.example.game.balance.BattleSpeedOption.X2
+    val isMid = speed == com.example.game.balance.BattleSpeedOption.X1_5
+    val accent = when {
+        isFast -> Color(0xFFFF6B2B)
+        isMid -> NeonGold
+        else -> NeonCyan
+    }
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = if (isFast) Color(0xE8381508) else if (isMid) Color(0xE02A2008) else Color(0xD8171419),
+        border = BorderStroke(if (isFast) 1.6.dp else 1.dp, accent),
+        modifier = Modifier.height(34.dp).testTag("hud_speed_button")
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            CachedAssetImage(
+                assetKey = AssetLoader.KEY_UI_SPEED,
+                contentDescription = "Tốc độ",
+                fallbackColor = accent,
+                fallbackLabel = "⏩",
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = speed.label,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold),
+                color = accent,
+                maxLines = 1
             )
         }
     }

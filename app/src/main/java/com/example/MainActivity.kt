@@ -178,6 +178,11 @@ fun SpinEvoRoot(
                 onEnhance = { uid -> viewModel.enhanceItem(uid) },
                 onSynthesize = { cand -> viewModel.synthesizeEquipment(cand) },
                 onEquipCosmetic = { id -> viewModel.equipCosmetic(id) },
+                onUpgradeMount = { viewModel.upgradeMount() },
+                onUpgradeWingHalo = { viewModel.upgradeWingHalo() },
+                onUpgradeSpiritPet = { viewModel.upgradeSpiritPet() },
+                onEquipArtifact = { art -> viewModel.equipArtifact(art) },
+                onEquipDharma = { form -> viewModel.equipDharma(form) },
                 onClose = { viewModel.returnToMenu() }
             )
 
@@ -211,6 +216,7 @@ fun SpinEvoRoot(
                 onToggleSound = { viewModel.toggleSound() },
                 onActivateArtifact = { viewModel.activateArtifact() },
                 onActivateDharma = { viewModel.activateDharmaForm() },
+                onCycleBattleSpeed = { viewModel.cycleBattleSpeed() },
                 onReturnMenu = { viewModel.returnToMenu() }
             )
 
